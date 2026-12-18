@@ -4,13 +4,14 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 enum EventStatus {
   DRAFT
   ACTIVE
   COMPLETED
-  CANCELLED
+  ARCHIVED
 }
 
 enum EventRole {

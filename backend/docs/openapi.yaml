@@ -3,7 +3,7 @@ info:
   title: ShaadiSync Backend API
   version: 1.0.0
   description: |
-    Phase 2 Cognito authentication and event onboarding API. Cognito owns user
+    Phase 3 wedding event and venue configuration API. Cognito owns user
     registration and credentials. Send Cognito access tokens, not ID tokens.
 servers:
   - url: http://localhost:3000/api/v1
@@ -168,6 +168,23 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
   /events:
+    get:
+      summary: List events belonging to the authenticated user
+      responses:
+        '200':
+          description: Events for which the caller has membership
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  - id: 8fa85f64-5717-4562-b3fc-2c963f66afa6
+                    name: Avery and Jordan
+                    venueCapacity: 450
+                    status: DRAFT
+                message: Events
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     post:
       summary: Create an event and its initial memberships and join codes
       description: The caller is assigned ADMIN. The response includes the only plaintext copy of the initial HOST and STAFF codes.
@@ -201,6 +218,9 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 100000
+                status:
+                  type: string
+                  enum: [DRAFT, ACTIVE, COMPLETED, ARCHIVED]
             example:
               name: Avery and Jordan
               weddingDate: '2027-06-12T16:00:00.000Z'
@@ -237,6 +257,291 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /events/{eventId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      summary: Get event details for an authorized member
+      responses:
+        '200':
+          description: Event details
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: 8fa85f64-5717-4562-b3fc-2c963f66afa6
+                  name: Avery and Jordan
+                  description: Family wedding celebration
+                  weddingDate: '2027-06-12T16:00:00.000Z'
+                  venueName: Willow Garden Hall
+                  venueAddress: 100 Celebration Way
+                  venueCapacity: 450
+                  status: DRAFT
+                message: Event
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      summary: Update event configuration
+      description: ADMIN only. Changing venue capacity increments seatingInputVersion and is blocked when a published plan exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                description: { type: [string, 'null'], maxLength: 2000 }
+                weddingDate: { type: string, format: date-time }
+                venueName: { type: string, minLength: 1, maxLength: 200 }
+                venueAddress: { type: [string, 'null'], maxLength: 500 }
+                venueCapacity: { type: integer, minimum: 1, maximum: 100000 }
+                status: { type: string, enum: [DRAFT, ACTIVE, COMPLETED, ARCHIVED] }
+            example:
+              venueCapacity: 450
+              status: ACTIVE
+      responses:
+        '200': { description: Event updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    delete:
+      summary: Delete or archive an event
+      description: ADMIN only. Events with guest, plan, or optimization history are archived instead of physically deleted.
+      responses:
+        '200':
+          description: Event deleted or archived
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  deleted: false
+                  archived: true
+                  event:
+                    status: ARCHIVED
+                message: Event deleted
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/tables:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      summary: List venue tables
+      description: Available to authorized event members.
+      responses:
+        '200': { description: Tables ordered by table number }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Create a venue table
+      description: ADMIN only. Capacity is checked under an event row lock.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tableNumber, capacity, zone]
+              properties:
+                tableNumber: { type: integer, minimum: 1 }
+                capacity: { type: integer, minimum: 1 }
+                zone: { type: string, enum: [WARM, NEUTRAL, COLD] }
+                isAccessible: { type: boolean, default: false }
+                accessibleSeatCapacity: { type: integer, minimum: 0, default: 0 }
+                nearDraught: { type: boolean, default: false }
+                positionX: { type: number, minimum: 0, maximum: 10000 }
+                positionY: { type: number, minimum: 0, maximum: 10000 }
+            example:
+              tableNumber: 1
+              capacity: 10
+              zone: WARM
+              isAccessible: true
+              accessibleSeatCapacity: 2
+              nearDraught: false
+              positionX: 150
+              positionY: 250
+      responses:
+        '201': { description: Table created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Duplicate table number or venue capacity exceeded }
+  /events/{eventId}/tables/bulk:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      summary: Create sequential venue tables atomically
+      description: ADMIN only. The request is all-or-nothing if table numbers conflict or venue capacity would be exceeded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [startingTableNumber, numberOfTables, capacityPerTable, zone]
+              properties:
+                startingTableNumber: { type: integer, minimum: 1 }
+                numberOfTables: { type: integer, minimum: 1, maximum: 1000 }
+                capacityPerTable: { type: integer, minimum: 1 }
+                zone: { type: string, enum: [WARM, NEUTRAL, COLD] }
+                isAccessible: { type: boolean, default: false }
+                accessibleSeatCapacity: { type: integer, minimum: 0, default: 0 }
+                nearDraught: { type: boolean, default: false }
+            example:
+              startingTableNumber: 1
+              numberOfTables: 15
+              capacityPerTable: 10
+              zone: WARM
+              isAccessible: false
+      responses:
+        '201': { description: Tables created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Duplicate table number or venue capacity exceeded }
+  /events/{eventId}/tables/{tableId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - name: tableId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      summary: Get a venue table
+      responses:
+        '200': { description: Table details }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Table not found in this event }
+    patch:
+      summary: Update a venue table
+      description: ADMIN only. Solver-relevant changes increment seatingInputVersion; published assignments are protected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                tableNumber: { type: integer, minimum: 1 }
+                capacity: { type: integer, minimum: 1 }
+                zone: { type: string, enum: [WARM, NEUTRAL, COLD] }
+                isAccessible: { type: boolean }
+                accessibleSeatCapacity: { type: integer, minimum: 0 }
+                nearDraught: { type: boolean }
+                positionX: { type: [number, 'null'], minimum: 0, maximum: 10000 }
+                positionY: { type: [number, 'null'], minimum: 0, maximum: 10000 }
+      responses:
+        '200': { description: Table updated }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Duplicate number, capacity overflow, or published seating protection }
+    delete:
+      summary: Delete a venue table
+      description: ADMIN only. Tables with any seating assignments cannot be deleted without a revision workflow.
+      responses:
+        '200': { description: Table deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Table is in use }
+  /events/{eventId}/venue-layout:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      summary: Get table positions for the venue planner
+      responses:
+        '200': { description: Current venue layout }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      summary: Bulk update table positions
+      description: ADMIN only. Position changes do not increment seatingInputVersion. Every table ID must belong to this event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [tables]
+              properties:
+                tables:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [tableId, positionX, positionY]
+                    properties:
+                      tableId: { type: string, format: uuid }
+                      positionX: { type: number, minimum: 0, maximum: 10000 }
+                      positionY: { type: number, minimum: 0, maximum: 10000 }
+            example:
+              tables:
+                - tableId: 8fa85f64-5717-4562-b3fc-2c963f66afa6
+                  positionX: 120
+                  positionY: 180
+                - tableId: b3f4bb2e-e9b1-4f34-9918-2f27296f4a1f
+                  positionX: 300
+                  positionY: 180
+      responses:
+        '200': { description: Updated layout }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/venue-summary:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      summary: Get dynamic venue capacity and zone summary
+      responses:
+        '200':
+          description: Current venue and confirmed guest counts
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  venueCapacity: 450
+                  totalTables: 45
+                  configuredSeats: 450
+                  confirmedGuests: 400
+                  remainingSeats: 0
+                  accessibleSeats: 12
+                  zones:
+                    WARM: { tables: 15, capacity: 150 }
+                    NEUTRAL: { tables: 20, capacity: 200 }
+                    COLD: { tables: 10, capacity: 100 }
+                message: Venue summary
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/dashboard:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      summary: Get event and seating dashboard statistics
+      responses:
+        '200':
+          description: Role-appropriate event, guest, table, and generation totals
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  event:
+                    {
+                      id: 8fa85f64-5717-4562-b3fc-2c963f66afa6,
+                      name: Avery and Jordan,
+                      status: ACTIVE,
+                    }
+                  totalGuests: 450
+                  confirmedGuests: 400
+                  pendingGuests: 35
+                  declinedGuests: 15
+                  totalTables: 45
+                  totalConfiguredCapacity: 450
+                  accessibleSeatCount: 12
+                  seatingGenerationStatus: COMPLETED
+                message: Event dashboard
+        '403': { $ref: '#/components/responses/Forbidden' }
   /events/join:
     post:
       summary: Join an event using a HOST or STAFF code

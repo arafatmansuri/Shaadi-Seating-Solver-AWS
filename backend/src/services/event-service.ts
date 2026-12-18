@@ -1,6 +1,6 @@
-import { EventRole } from '@prisma/client';
-import { env } from '../config/env.js';
+import { EventRole, EventStatus, TableZone, type Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
+import { env } from '../config/env.js';
 import { ApiError } from '../errors/api-error.js';
 import { generateJoinCode, hashJoinCode, isJoinCodeFormatValid } from '../utils/join-code.js';
 
@@ -11,6 +11,39 @@ export interface CreateEventInput {
   venueName: string;
   venueAddress?: string | undefined;
   venueCapacity: number;
+  status?: EventStatus | undefined;
+}
+
+export interface UpdateEventInput {
+  name?: string | undefined;
+  description?: string | null | undefined;
+  weddingDate?: string | undefined;
+  venueName?: string | undefined;
+  venueAddress?: string | null | undefined;
+  venueCapacity?: number | undefined;
+  status?: EventStatus | undefined;
+}
+
+export interface VenueTableInput {
+  tableNumber: number;
+  capacity: number;
+  zone: TableZone;
+  isAccessible: boolean;
+  accessibleSeatCapacity: number;
+  nearDraught: boolean;
+  positionX?: number | undefined;
+  positionY?: number | undefined;
+}
+
+export interface VenueTableUpdateInput {
+  tableNumber?: number | undefined;
+  capacity?: number | undefined;
+  zone?: TableZone | undefined;
+  isAccessible?: boolean | undefined;
+  accessibleSeatCapacity?: number | undefined;
+  nearDraught?: boolean | undefined;
+  positionX?: number | null | undefined;
+  positionY?: number | null | undefined;
 }
 
 export async function createEvent(input: CreateEventInput, creatorId: string) {
@@ -29,6 +62,7 @@ export async function createEvent(input: CreateEventInput, creatorId: string) {
         venueName: input.venueName,
         ...(input.venueAddress === undefined ? {} : { venueAddress: input.venueAddress }),
         venueCapacity: input.venueCapacity,
+        ...(input.status === undefined ? {} : { status: input.status }),
         createdBy: creatorId,
       },
     });
@@ -50,6 +84,354 @@ export async function createEvent(input: CreateEventInput, creatorId: string) {
     event,
     role: EventRole.ADMIN,
     joinCodes: codes.map(({ role, code }) => ({ role, code, expiresAt })),
+  };
+}
+
+export async function listEventsForUser(userId: string) {
+  return prisma.event.findMany({
+    where: { members: { some: { userId } } },
+    orderBy: [{ weddingDate: 'asc' }, { createdAt: 'asc' }],
+  });
+}
+
+export async function getEvent(eventId: string) {
+  const event = await prisma.event.findUnique({ where: { id: eventId } });
+  if (!event) throw eventNotFound();
+  return event;
+}
+
+export async function updateEvent(eventId: string, input: UpdateEventInput) {
+  return prisma.$transaction(async (transaction) => {
+    const current = await lockEvent(transaction, eventId);
+    if (
+      input.venueCapacity !== undefined &&
+      input.venueCapacity !== current.venueCapacity &&
+      (await transaction.seatingPlan.count({ where: { eventId, status: 'PUBLISHED' } })) > 0
+    ) {
+      throw new ApiError(
+        409,
+        'PUBLISHED_SEATING_PROTECTED',
+        'Venue capacity cannot change while a published seating plan exists',
+      );
+    }
+    if (input.venueCapacity !== undefined && input.venueCapacity !== current.venueCapacity) {
+      const configured = await transaction.venueTable.aggregate({
+        where: { eventId },
+        _sum: { capacity: true },
+      });
+      if ((configured._sum.capacity ?? 0) > input.venueCapacity) throw venueCapacityExceeded();
+    }
+    const data: Prisma.EventUpdateInput = {};
+    if (input.name !== undefined) data.name = input.name;
+    if (input.description !== undefined) data.description = input.description;
+    if (input.weddingDate !== undefined) data.weddingDate = new Date(input.weddingDate);
+    if (input.venueName !== undefined) data.venueName = input.venueName;
+    if (input.venueAddress !== undefined) data.venueAddress = input.venueAddress;
+    if (input.venueCapacity !== undefined) data.venueCapacity = input.venueCapacity;
+    if (input.status !== undefined) data.status = input.status;
+    if (input.venueCapacity !== undefined && input.venueCapacity !== current.venueCapacity) {
+      data.seatingInputVersion = { increment: 1 };
+    }
+    return transaction.event.update({
+      where: { id: eventId },
+      data,
+    });
+  });
+}
+
+export async function deleteEvent(eventId: string) {
+  return prisma.$transaction(async (transaction) => {
+    const event = await lockEvent(transaction, eventId);
+    const [guestCount, planCount, jobCount] = await Promise.all([
+      transaction.guest.count({ where: { eventId } }),
+      transaction.seatingPlan.count({ where: { eventId } }),
+      transaction.optimizationJob.count({ where: { eventId } }),
+    ]);
+    if (guestCount + planCount + jobCount > 0) {
+      await transaction.joinCode.updateMany({
+        where: { eventId, isActive: true },
+        data: { isActive: false },
+      });
+      const archived = await transaction.event.update({
+        where: { id: event.id },
+        data: { status: EventStatus.ARCHIVED },
+      });
+      return { deleted: false, archived: true, event: archived };
+    }
+    await transaction.event.delete({ where: { id: event.id } });
+    return { deleted: true, archived: false };
+  });
+}
+
+export async function listVenueTables(eventId: string) {
+  await getEvent(eventId);
+  return prisma.venueTable.findMany({ where: { eventId }, orderBy: { tableNumber: 'asc' } });
+}
+
+export async function getVenueTable(eventId: string, tableId: string) {
+  const table = await prisma.venueTable.findFirst({ where: { id: tableId, eventId } });
+  if (!table) throw tableNotFound();
+  return table;
+}
+
+export async function createVenueTable(eventId: string, input: VenueTableInput) {
+  validateTableAccessibility(input);
+  return prisma
+    .$transaction(async (transaction) => {
+      const event = await lockEvent(transaction, eventId);
+      const configured = await transaction.venueTable.aggregate({
+        where: { eventId },
+        _sum: { capacity: true },
+      });
+      if ((configured._sum.capacity ?? 0) + input.capacity > event.venueCapacity) {
+        throw venueCapacityExceeded();
+      }
+      const table = await transaction.venueTable.create({
+        data: {
+          eventId,
+          tableNumber: input.tableNumber,
+          capacity: input.capacity,
+          zone: input.zone,
+          isAccessible: input.isAccessible,
+          accessibleSeatCapacity: input.accessibleSeatCapacity,
+          nearDraught: input.nearDraught,
+          ...(input.positionX === undefined ? {} : { positionX: input.positionX }),
+          ...(input.positionY === undefined ? {} : { positionY: input.positionY }),
+        },
+      });
+      await incrementSeatingInputVersion(transaction, eventId);
+      return table;
+    })
+    .catch(mapTableConflict);
+}
+
+export async function bulkCreateVenueTables(
+  eventId: string,
+  input: Omit<VenueTableInput, 'tableNumber' | 'positionX' | 'positionY'> & {
+    startingTableNumber: number;
+    numberOfTables: number;
+  },
+) {
+  validateTableAccessibility(input);
+  return prisma
+    .$transaction(async (transaction) => {
+      const event = await lockEvent(transaction, eventId);
+      const configured = await transaction.venueTable.aggregate({
+        where: { eventId },
+        _sum: { capacity: true },
+      });
+      if (
+        (configured._sum.capacity ?? 0) + input.numberOfTables * input.capacity >
+        event.venueCapacity
+      ) {
+        throw venueCapacityExceeded();
+      }
+      const tables = Array.from({ length: input.numberOfTables }, (_, index) => ({
+        eventId,
+        tableNumber: input.startingTableNumber + index,
+        capacity: input.capacity,
+        zone: input.zone,
+        isAccessible: input.isAccessible,
+        accessibleSeatCapacity: input.accessibleSeatCapacity,
+        nearDraught: input.nearDraught,
+      }));
+      await transaction.venueTable.createMany({ data: tables });
+      await incrementSeatingInputVersion(transaction, eventId);
+      return transaction.venueTable.findMany({
+        where: {
+          eventId,
+          tableNumber: {
+            gte: input.startingTableNumber,
+            lt: input.startingTableNumber + input.numberOfTables,
+          },
+        },
+        orderBy: { tableNumber: 'asc' },
+      });
+    })
+    .catch(mapTableConflict);
+}
+
+export async function updateVenueTable(
+  eventId: string,
+  tableId: string,
+  input: VenueTableUpdateInput,
+) {
+  return prisma
+    .$transaction(async (transaction) => {
+      await lockEvent(transaction, eventId);
+      const current = await transaction.venueTable.findFirst({ where: { id: tableId, eventId } });
+      if (!current) throw tableNotFound();
+      validateTableAccessibility({
+        capacity: input.capacity ?? current.capacity,
+        isAccessible: input.isAccessible ?? current.isAccessible,
+        accessibleSeatCapacity: input.accessibleSeatCapacity ?? current.accessibleSeatCapacity,
+      });
+      const solverRelevant =
+        (input.tableNumber !== undefined && input.tableNumber !== current.tableNumber) ||
+        (input.capacity !== undefined && input.capacity !== current.capacity) ||
+        (input.zone !== undefined && input.zone !== current.zone) ||
+        (input.isAccessible !== undefined && input.isAccessible !== current.isAccessible) ||
+        (input.accessibleSeatCapacity !== undefined &&
+          input.accessibleSeatCapacity !== current.accessibleSeatCapacity) ||
+        (input.nearDraught !== undefined && input.nearDraught !== current.nearDraught);
+      if (solverRelevant) {
+        const publishedUse = await transaction.seatingAssignment.findFirst({
+          where: { eventId, tableId, plan: { status: 'PUBLISHED' } },
+          select: { id: true },
+        });
+        if (publishedUse) {
+          throw new ApiError(
+            409,
+            'PUBLISHED_SEATING_PROTECTED',
+            'Table configuration cannot change while a published seating plan uses it',
+          );
+        }
+      }
+      if (input.capacity !== undefined && input.capacity !== current.capacity) {
+        const otherCapacity = await transaction.venueTable.aggregate({
+          where: { eventId, id: { not: tableId } },
+          _sum: { capacity: true },
+        });
+        const event = await transaction.event.findUnique({ where: { id: eventId } });
+        if (!event || (otherCapacity._sum.capacity ?? 0) + input.capacity > event.venueCapacity) {
+          throw venueCapacityExceeded();
+        }
+      }
+      const data: Prisma.VenueTableUpdateInput = {};
+      if (input.tableNumber !== undefined) data.tableNumber = input.tableNumber;
+      if (input.capacity !== undefined) data.capacity = input.capacity;
+      if (input.zone !== undefined) data.zone = input.zone;
+      if (input.isAccessible !== undefined) data.isAccessible = input.isAccessible;
+      if (input.accessibleSeatCapacity !== undefined) {
+        data.accessibleSeatCapacity = input.accessibleSeatCapacity;
+      }
+      if (input.nearDraught !== undefined) data.nearDraught = input.nearDraught;
+      if (input.positionX !== undefined) data.positionX = input.positionX;
+      if (input.positionY !== undefined) data.positionY = input.positionY;
+      const table = await transaction.venueTable.update({ where: { id: tableId }, data });
+      if (solverRelevant) await incrementSeatingInputVersion(transaction, eventId);
+      return table;
+    })
+    .catch(mapTableConflict);
+}
+
+export async function deleteVenueTable(eventId: string, tableId: string) {
+  return prisma.$transaction(async (transaction) => {
+    await lockEvent(transaction, eventId);
+    const table = await transaction.venueTable.findFirst({ where: { id: tableId, eventId } });
+    if (!table) throw tableNotFound();
+    const assignment = await transaction.seatingAssignment.findFirst({
+      where: { eventId, tableId },
+      select: { id: true },
+    });
+    if (assignment) {
+      throw new ApiError(
+        409,
+        'TABLE_IN_USE',
+        'A table with seating assignments cannot be deleted without a revision workflow',
+      );
+    }
+    await transaction.venueTable.delete({ where: { id: tableId } });
+    await incrementSeatingInputVersion(transaction, eventId);
+    return { deleted: true };
+  });
+}
+
+export async function getVenueLayout(eventId: string) {
+  const [event, tables] = await Promise.all([
+    getEvent(eventId),
+    prisma.venueTable.findMany({
+      where: { eventId },
+      orderBy: { tableNumber: 'asc' },
+      select: { id: true, tableNumber: true, positionX: true, positionY: true },
+    }),
+  ]);
+  return { eventId: event.id, tables };
+}
+
+export async function updateVenueLayout(
+  eventId: string,
+  positions: Array<{ tableId: string; positionX: number; positionY: number }>,
+) {
+  return prisma.$transaction(async (transaction) => {
+    await lockEvent(transaction, eventId);
+    const ids = positions.map(({ tableId }) => tableId);
+    const tables = await transaction.venueTable.findMany({
+      where: { eventId, id: { in: ids } },
+      select: { id: true },
+    });
+    if (tables.length !== ids.length) {
+      throw new ApiError(400, 'INVALID_TABLES', 'Every table must belong to this event');
+    }
+    await Promise.all(
+      positions.map(({ tableId, positionX, positionY }) =>
+        transaction.venueTable.update({
+          where: { id: tableId },
+          data: { positionX, positionY },
+        }),
+      ),
+    );
+    return transaction.venueTable.findMany({
+      where: { eventId },
+      orderBy: { tableNumber: 'asc' },
+      select: { id: true, tableNumber: true, positionX: true, positionY: true },
+    });
+  });
+}
+
+export async function getVenueSummary(eventId: string) {
+  const event = await getEvent(eventId);
+  const [tables, confirmedGuests] = await Promise.all([
+    prisma.venueTable.findMany({ where: { eventId } }),
+    prisma.guest.count({ where: { eventId, rsvpStatus: 'CONFIRMED' } }),
+  ]);
+  const zones = {
+    WARM: { tables: 0, capacity: 0 },
+    NEUTRAL: { tables: 0, capacity: 0 },
+    COLD: { tables: 0, capacity: 0 },
+  };
+  for (const table of tables) {
+    zones[table.zone].tables += 1;
+    zones[table.zone].capacity += table.capacity;
+  }
+  const configuredSeats = tables.reduce((total, table) => total + table.capacity, 0);
+  return {
+    venueCapacity: event.venueCapacity,
+    totalTables: tables.length,
+    configuredSeats,
+    confirmedGuests,
+    remainingSeats: event.venueCapacity - configuredSeats,
+    accessibleSeats: tables.reduce((total, table) => total + table.accessibleSeatCapacity, 0),
+    zones,
+  };
+}
+
+export async function getEventDashboard(eventId: string) {
+  const event = await getEvent(eventId);
+  const [guests, tables, latestJob] = await Promise.all([
+    prisma.guest.groupBy({ by: ['rsvpStatus'], where: { eventId }, _count: { _all: true } }),
+    prisma.venueTable.findMany({
+      where: { eventId },
+      select: { capacity: true, accessibleSeatCapacity: true },
+    }),
+    prisma.optimizationJob.findFirst({
+      where: { eventId },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true },
+    }),
+  ]);
+  const guestCounts = { CONFIRMED: 0, PENDING: 0, DECLINED: 0 };
+  for (const group of guests) guestCounts[group.rsvpStatus] = group._count._all;
+  return {
+    event,
+    totalGuests: Object.values(guestCounts).reduce((total, count) => total + count, 0),
+    confirmedGuests: guestCounts.CONFIRMED,
+    pendingGuests: guestCounts.PENDING,
+    declinedGuests: guestCounts.DECLINED,
+    totalTables: tables.length,
+    totalConfiguredCapacity: tables.reduce((total, table) => total + table.capacity, 0),
+    accessibleSeatCount: tables.reduce((total, table) => total + table.accessibleSeatCapacity, 0),
+    seatingGenerationStatus: latestJob?.status ?? 'NOT_STARTED',
   };
 }
 
@@ -76,6 +458,9 @@ export async function joinEvent(code: string, userId: string) {
   });
   if (!joinCode) {
     throw new ApiError(404, 'INVALID_JOIN_CODE', 'The join code is invalid');
+  }
+  if (joinCode.event.status === EventStatus.ARCHIVED) {
+    throw new ApiError(410, 'EVENT_ARCHIVED', 'Archived events cannot accept new members');
   }
   if (!joinCode.isActive) {
     throw new ApiError(410, 'JOIN_CODE_REVOKED', 'The join code has been revoked');
@@ -181,6 +566,74 @@ export async function removeEventMember(eventId: string, targetUserId: string) {
     await transaction.eventMember.delete({ where: { id: membership.id } });
   });
   return { removed: true };
+}
+
+async function lockEvent(transaction: Prisma.TransactionClient, eventId: string) {
+  const rows = await transaction.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "events" WHERE "id" = ${eventId}::uuid FOR UPDATE
+  `;
+  if (rows.length === 0) throw eventNotFound();
+  const event = await transaction.event.findUnique({ where: { id: eventId } });
+  if (!event) throw eventNotFound();
+  return event;
+}
+
+async function incrementSeatingInputVersion(
+  transaction: Prisma.TransactionClient,
+  eventId: string,
+): Promise<void> {
+  await transaction.event.update({
+    where: { id: eventId },
+    data: { seatingInputVersion: { increment: 1 } },
+  });
+}
+
+function validateTableAccessibility(input: {
+  capacity: number;
+  isAccessible: boolean;
+  accessibleSeatCapacity: number;
+}): void {
+  if (input.accessibleSeatCapacity > input.capacity) {
+    throw new ApiError(
+      400,
+      'INVALID_ACCESSIBLE_CAPACITY',
+      'Accessible seats cannot exceed table capacity',
+    );
+  }
+  if (!input.isAccessible && input.accessibleSeatCapacity !== 0) {
+    throw new ApiError(
+      400,
+      'INVALID_ACCESSIBLE_CAPACITY',
+      'Non-accessible tables cannot have accessible seats',
+    );
+  }
+}
+
+function eventNotFound(): ApiError {
+  return new ApiError(404, 'EVENT_NOT_FOUND', 'The event was not found');
+}
+
+function tableNotFound(): ApiError {
+  return new ApiError(404, 'TABLE_NOT_FOUND', 'The table was not found in this event');
+}
+
+function venueCapacityExceeded(): ApiError {
+  return new ApiError(
+    409,
+    'VENUE_CAPACITY_EXCEEDED',
+    'Configured table capacity exceeds venue capacity',
+  );
+}
+
+function mapTableConflict(error: unknown): never {
+  if (isUniqueViolation(error)) {
+    throw new ApiError(
+      409,
+      'DUPLICATE_TABLE_NUMBER',
+      'A table with this number already exists in the event',
+    );
+  }
+  throw error;
 }
 
 function createCodeExpiration(): Date {

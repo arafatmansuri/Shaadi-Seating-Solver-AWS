@@ -47,7 +47,7 @@ async function main(): Promise<void> {
 
   await prisma.event.upsert({
     where: { id: eventId },
-    update: {},
+    update: { venueCapacity: 450 },
     create: {
       id: eventId,
       name: 'Avery and Jordan Wedding',
@@ -55,7 +55,7 @@ async function main(): Promise<void> {
       weddingDate: new Date('2027-06-12T16:00:00.000Z'),
       venueName: 'Willow Garden Hall',
       venueAddress: '100 Celebration Way',
-      venueCapacity: 120,
+      venueCapacity: 450,
       createdBy: admin.id,
       status: 'DRAFT',
     },
@@ -87,28 +87,30 @@ async function main(): Promise<void> {
     });
   }
 
-  for (let tableNumber = 1; tableNumber <= 10; tableNumber += 1) {
+  for (let tableNumber = 1; tableNumber <= 45; tableNumber += 1) {
+    const zone = tableNumber <= 15 ? 'WARM' : tableNumber <= 35 ? 'NEUTRAL' : 'COLD';
+    const isAccessible = tableNumber <= 6;
     await prisma.venueTable.upsert({
       where: { eventId_tableNumber: { eventId, tableNumber } },
       update: {
-        capacity: 8,
-        zone: tableNumber <= 3 ? 'WARM' : tableNumber <= 7 ? 'NEUTRAL' : 'COLD',
-        isAccessible: tableNumber <= 2,
-        accessibleSeatCapacity: tableNumber <= 2 ? 2 : 0,
-        nearDraught: tableNumber >= 9,
-        positionX: (tableNumber - 1) % 5,
-        positionY: Math.floor((tableNumber - 1) / 5),
+        capacity: 10,
+        zone,
+        isAccessible,
+        accessibleSeatCapacity: isAccessible ? 2 : 0,
+        nearDraught: tableNumber >= 41,
+        positionX: ((tableNumber - 1) % 9) * 120,
+        positionY: Math.floor((tableNumber - 1) / 9) * 120,
       },
       create: {
         eventId,
         tableNumber,
-        capacity: 8,
-        zone: tableNumber <= 3 ? 'WARM' : tableNumber <= 7 ? 'NEUTRAL' : 'COLD',
-        isAccessible: tableNumber <= 2,
-        accessibleSeatCapacity: tableNumber <= 2 ? 2 : 0,
-        nearDraught: tableNumber >= 9,
-        positionX: (tableNumber - 1) % 5,
-        positionY: Math.floor((tableNumber - 1) / 5),
+        capacity: 10,
+        zone,
+        isAccessible,
+        accessibleSeatCapacity: isAccessible ? 2 : 0,
+        nearDraught: tableNumber >= 41,
+        positionX: ((tableNumber - 1) % 9) * 120,
+        positionY: Math.floor((tableNumber - 1) / 9) * 120,
       },
     });
   }
@@ -138,7 +140,7 @@ async function main(): Promise<void> {
     });
   }
 
-  console.info('Seeded 3 users, 1 event, 5 family groups, 10 tables, and 50 guests.');
+  console.info('Seeded 3 users, 1 event, 5 family groups, 45 tables (450 seats), and 50 guests.');
 }
 
 main()

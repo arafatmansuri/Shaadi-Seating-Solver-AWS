@@ -1,6 +1,6 @@
 # API contracts
 
-The Phase 2 Cognito, profile, event, membership, and join-code contracts—with sample requests and responses—are documented in [openapi.yaml](./openapi.yaml). React integration and Cognito setup are in [authentication.md](./authentication.md).
+The Phase 3 event, venue, membership, and join-code contracts—with sample requests and responses—are documented in [openapi.yaml](./openapi.yaml). The development seed includes a 45-table, 450-seat wedding venue. React integration and Cognito setup are in [authentication.md](./authentication.md).
 
 ## Phase 1 health APIs
 
