@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" fill="none">
+  <defs>
+    <linearGradient id="nightSky" x1="0" y1="0" x2="1200" y2="800" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1A16"/>
+      <stop offset="55%" stop-color="#2B241D"/>
+      <stop offset="100%" stop-color="#1B1917"/>
+    </linearGradient>
+    <radialGradient id="warmGlow" cx="600" cy="300" r="520" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#C5A059" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#D9A84E" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#1B1917" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tableGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#FAF8F3" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#EADBB7" stop-opacity="0.75"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#nightSky)"/>
+  <rect width="1200" height="800" fill="url(#warmGlow)"/>
+  <!-- Architectural Mandap Pavilion -->
+  <path d="M220 620 V260 C220 185 330 140 600 140 C870 140 980 185 980 260 V620" stroke="#C5A059" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M280 620 V290 C280 225 370 190 600 190 C830 190 920 225 920 290 V620" stroke="#FAF8F3" stroke-opacity="0.18" stroke-width="1.5"/>
+  <!-- Draped Fairy Lights -->
+  <path d="M0 120 Q300 220 600 130 Q900 220 1200 110" stroke="#E8C987" stroke-opacity="0.5" stroke-width="1.5"/>
+  <path d="M0 180 Q320 270 600 175 Q880 270 1200 165" stroke="#FAF8F3" stroke-opacity="0.28" stroke-width="1"/>
+  <!-- Fairy light bokeh -->
+  <g fill="#F8E7B9">
+    <circle cx="140" cy="145" r="4" opacity="0.9"/><circle cx="240" cy="168" r="3" opacity="0.8"/>
+    <circle cx="360" cy="172" r="5" opacity="0.95"/><circle cx="480" cy="154" r="3.5" opacity="0.85"/>
+    <circle cx="600" cy="130" r="6" opacity="0.95"/><circle cx="720" cy="155" r="3.5" opacity="0.85"/>
+    <circle cx="840" cy="174" r="5" opacity="0.9"/><circle cx="960" cy="165" r="3" opacity="0.8"/>
+    <circle cx="1070" cy="140" r="4.5" opacity="0.9"/>
+    <circle cx="210" cy="220" r="14" fill="#C5A059" opacity="0.18"/>
+    <circle cx="450" cy="200" r="18" fill="#F8E7B9" opacity="0.14"/>
+    <circle cx="760" cy="210" r="20" fill="#C5A059" opacity="0.18"/>
+    <circle cx="990" cy="195" r="14" fill="#F8E7B9" opacity="0.14"/>
+  </g>
+  <!-- Stage & Floral Backdrop -->
+  <rect x="420" y="295" width="360" height="120" rx="16" fill="#2F2820" stroke="#C5A059" stroke-opacity="0.55" stroke-width="1.5"/>
+  <circle cx="465" cy="355" r="24" fill="#FAF8F3" fill-opacity="0.12" stroke="#C5A059" stroke-opacity="0.4"/>
+  <circle cx="735" cy="355" r="24" fill="#FAF8F3" fill-opacity="0.12" stroke="#C5A059" stroke-opacity="0.4"/>
+  <rect x="520" y="330" width="160" height="52" rx="26" fill="#C5A059" fill-opacity="0.22" stroke="#E8C987" stroke-opacity="0.5"/>
+  <!-- Round Banquet Tables -->
+  <g transform="translate(260,520)">
+    <circle r="52" fill="url(#tableGlow)" stroke="#C5A059" stroke-width="2"/>
+    <circle r="16" fill="#C5A059" fill-opacity="0.35"/>
+    <circle cx="-64" cy="0" r="8" fill="#FAF8F3" opacity="0.7"/>
+    <circle cx="64" cy="0" r="8" fill="#FAF8F3" opacity="0.7"/>
+    <circle cx="0" cy="-64" r="8" fill="#FAF8F3" opacity="0.7"/>
+    <circle cx="0" cy="64" r="8" fill="#FAF8F3" opacity="0.7"/>
+  </g>
+  <g transform="translate(600,560)">
+    <circle r="60" fill="url(#tableGlow)" stroke="#C5A059" stroke-width="2.5"/>
+    <circle r="18" fill="#C5A059" fill-opacity="0.4"/>
+    <circle cx="-74" cy="0" r="9" fill="#FAF8F3" opacity="0.75"/>
+    <circle cx="74" cy="0" r="9" fill="#FAF8F3" opacity="0.75"/>
+    <circle cx="0" cy="-74" r="9" fill="#FAF8F3" opacity="0.75"/>
+    <circle cx="0" cy="74" r="9" fill="#FAF8F3" opacity="0.75"/>
+  </g>
+  <g transform="translate(940,520)">
+    <circle r="52" fill="url(#tableGlow)" stroke="#C5A059" stroke-width="2"/>
+    <circle r="16" fill="#C5A059" fill-opacity="0.35"/>
+    <circle cx="-64" cy="0" r="8" fill="#FAF8F3" opacity="0.7"/>
+    <circle cx="64" cy="0" r="8" fill="#FAF8F3" opacity="0.7"/>
+    <circle cx="0" cy="-64" r="8" fill="#FAF8F3" opacity="0.7"/>
+    <circle cx="0" cy="64" r="8" fill="#FAF8F3" opacity="0.7"/>
+  </g>
+  <!-- Ambient Floor Glow -->
+  <ellipse cx="600" cy="690" rx="480" ry="50" fill="#C5A059" opacity="0.12"/>
+</svg>
