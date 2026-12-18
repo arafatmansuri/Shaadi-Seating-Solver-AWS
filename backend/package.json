@@ -26,11 +26,14 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
+    "@aws-sdk/client-cognito-identity-provider": "^3.1193.0",
     "@codegenie/serverless-express": "4.16.0",
     "@prisma/client": "6.19.0",
+    "aws-jwt-verify": "^5.2.1",
     "cors": "2.8.5",
     "dotenv": "16.6.1",
     "express": "5.1.0",
+    "express-rate-limit": "^8.7.6",
     "helmet": "8.1.0",
     "zod": "4.1.12"
   },

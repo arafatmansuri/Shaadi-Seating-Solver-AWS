@@ -1,0 +1,504 @@
+openapi: 3.1.0
+info:
+  title: ShaadiSync Backend API
+  version: 1.0.0
+  description: |
+    Phase 2 Cognito authentication and event onboarding API. Cognito owns user
+    registration and credentials. Send Cognito access tokens, not ID tokens.
+servers:
+  - url: http://localhost:3000/api/v1
+security:
+  - CognitoAccessToken: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: Check application health
+      responses:
+        '200':
+          description: Application process is healthy
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  status: ok
+                message: Application is healthy
+  /health/database:
+    get:
+      security: []
+      summary: Check database connectivity
+      responses:
+        '200':
+          description: Database is reachable
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  status: ok
+                  database: connected
+                message: Database is healthy
+        '503':
+          description: Database is unavailable
+  /:
+    get:
+      security: []
+      summary: Root process status
+      responses:
+        '200':
+          description: Server process is running
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  status: ok
+                message: Server is running!
+  /auth/sync:
+    post:
+      summary: Synchronize the authenticated Cognito profile
+      description: Creates the local profile on first use and retrieves missing trusted profile fields from Cognito.
+      responses:
+        '200':
+          description: Profile synchronized
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: de305d54-75b4-431b-adb2-eb6b9e546014
+                  fullName: Avery Shah
+                  email: avery@example.com
+                  memberships: []
+                message: User profile synchronized
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          $ref: '#/components/responses/ProfileUnavailable'
+  /auth/me:
+    get:
+      summary: Get the authenticated user profile and event memberships
+      responses:
+        '200':
+          description: Local profile and memberships
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: de305d54-75b4-431b-adb2-eb6b9e546014
+                  fullName: Avery Shah
+                  email: avery@example.com
+                  memberships:
+                    - role: ADMIN
+                      joinedAt: '2026-12-18T10:20:30.000Z'
+                      event:
+                        id: 8fa85f64-5717-4562-b3fc-2c963f66afa6
+                        name: Avery and Jordan
+                        description: null
+                        weddingDate: '2027-06-12T16:00:00.000Z'
+                        venueName: Willow Garden Hall
+                        venueAddress: null
+                        venueCapacity: 120
+                        status: DRAFT
+                message: Authenticated user profile
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '502':
+          $ref: '#/components/responses/ProfileUnavailable'
+    patch:
+      summary: Update the local display name
+      description: Email and identity fields are never accepted from the request body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fullName]
+              properties:
+                fullName:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+            example:
+              fullName: Avery Shah
+      responses:
+        '200':
+          description: Updated profile and memberships
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: de305d54-75b4-431b-adb2-eb6b9e546014
+                  fullName: Avery Shah
+                  email: avery@example.com
+                  memberships: []
+                message: User profile updated
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /users/me/events:
+    get:
+      summary: List events and this user's role in each
+      responses:
+        '200':
+          description: Event memberships
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  - role: HOST
+                    joinedAt: '2026-12-18T10:20:30.000Z'
+                    event:
+                      id: 8fa85f64-5717-4562-b3fc-2c963f66afa6
+                      name: Avery and Jordan
+                      description: null
+                      weddingDate: '2027-06-12T16:00:00.000Z'
+                      venueName: Willow Garden Hall
+                      venueAddress: null
+                      venueCapacity: 120
+                      status: DRAFT
+                message: User events
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /events:
+    post:
+      summary: Create an event and its initial memberships and join codes
+      description: The caller is assigned ADMIN. The response includes the only plaintext copy of the initial HOST and STAFF codes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, weddingDate, venueName, venueCapacity]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                description:
+                  type: string
+                  maxLength: 2000
+                weddingDate:
+                  type: string
+                  format: date-time
+                venueName:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                venueAddress:
+                  type: string
+                  maxLength: 500
+                venueCapacity:
+                  type: integer
+                  minimum: 1
+                  maximum: 100000
+            example:
+              name: Avery and Jordan
+              weddingDate: '2027-06-12T16:00:00.000Z'
+              venueName: Willow Garden Hall
+              venueCapacity: 120
+      responses:
+        '201':
+          description: Event, ADMIN role, and initial one-time codes
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  event:
+                    id: 8fa85f64-5717-4562-b3fc-2c963f66afa6
+                    name: Avery and Jordan
+                    description: null
+                    weddingDate: '2027-06-12T16:00:00.000Z'
+                    venueName: Willow Garden Hall
+                    venueAddress: null
+                    venueCapacity: 120
+                    createdBy: de305d54-75b4-431b-adb2-eb6b9e546014
+                    status: DRAFT
+                  role: ADMIN
+                  joinCodes:
+                    - role: HOST
+                      code: ABCD-EFGH-JKLM-NP23
+                      expiresAt: '2027-01-17T10:20:30.000Z'
+                    - role: STAFF
+                      code: RSTU-VWXY-2345-6789
+                      expiresAt: '2027-01-17T10:20:30.000Z'
+                message: Event created
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /events/join:
+    post:
+      summary: Join an event using a HOST or STAFF code
+      description: Codes are multi-use while active. Existing membership is never changed by submitting another role's code.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  minLength: 16
+                  maxLength: 64
+            example:
+              code: ABCD-EFGH-JKLM-NP23
+      responses:
+        '201':
+          description: Joined event with assigned event role
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  event:
+                    id: 8fa85f64-5717-4562-b3fc-2c963f66afa6
+                    name: Avery and Jordan
+                    description: null
+                    weddingDate: '2027-06-12T16:00:00.000Z'
+                    venueName: Willow Garden Hall
+                    venueAddress: null
+                    venueCapacity: 120
+                    status: DRAFT
+                  role: HOST
+                message: Joined event
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Invalid join code
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: INVALID_JOIN_CODE
+                  message: The join code is invalid
+        '409':
+          description: Already a member; membership role is unchanged
+          content:
+            application/json:
+              example:
+                success: false
+                error:
+                  code: ALREADY_EVENT_MEMBER
+                  message: You already belong to this event as STAFF; the existing role was not changed
+        '410':
+          description: Join code expired or revoked
+        '429':
+          description: Too many join attempts
+  /events/{eventId}/join-codes:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    post:
+      summary: Generate a HOST or STAFF join code
+      description: ADMIN only. The plaintext code is returned once and never stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [HOST, STAFF]
+            example:
+              role: HOST
+      responses:
+        '201':
+          description: New one-time plaintext code
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  id: b3f4bb2e-e9b1-4f34-9918-2f27296f4a1f
+                  role: HOST
+                  expiresAt: '2027-01-17T10:20:30.000Z'
+                  createdAt: '2026-12-18T10:20:30.000Z'
+                  code: ABCD-EFGH-JKLM-NP23
+                message: Join code generated
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    get:
+      summary: List join-code metadata
+      description: ADMIN only. Plaintext code values are never returned.
+      responses:
+        '200':
+          description: Join-code metadata and masked identifiers
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  - id: b3f4bb2e-e9b1-4f34-9918-2f27296f4a1f
+                    role: HOST
+                    expiresAt: '2027-01-17T10:20:30.000Z'
+                    isActive: true
+                    createdAt: '2026-12-18T10:20:30.000Z'
+                    maskedIdentifier: '****-4a1f'
+                message: Event join codes
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /events/{eventId}/join-codes/{codeId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - name: codeId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      summary: Revoke a join code
+      description: ADMIN only. Revocation is idempotent while the code record exists.
+      responses:
+        '200':
+          description: Code revoked
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  revoked: true
+                message: Join code revoked
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Code not found in this event
+  /events/{eventId}/members:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+    get:
+      summary: List event members
+      description: ADMIN only. Returns member name, email, event role, and join date.
+      responses:
+        '200':
+          description: Event membership list
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  - user:
+                      id: de305d54-75b4-431b-adb2-eb6b9e546014
+                      fullName: Avery Shah
+                      email: avery@example.com
+                    role: ADMIN
+                    joinedAt: '2026-12-18T10:20:30.000Z'
+                message: Event members
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /events/{eventId}/members/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    delete:
+      summary: Remove a member from an event
+      description: ADMIN only. The last ADMIN membership cannot be removed.
+      responses:
+        '200':
+          description: Member removed
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  removed: true
+                message: Event member removed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: Member not found in this event
+        '409':
+          description: Last administrator cannot be removed
+components:
+  securitySchemes:
+    CognitoAccessToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Amazon Cognito access token for the configured user pool and app client.
+  parameters:
+    EventId:
+      name: eventId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid request body or path parameter
+      content:
+        application/json:
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: Invalid input
+    Unauthorized:
+      description: Missing, invalid, or expired bearer token
+      content:
+        application/json:
+          example:
+            success: false
+            error:
+              code: INVALID_TOKEN
+              message: The access token is invalid
+    Forbidden:
+      description: User is not a member or lacks the required event role
+      content:
+        application/json:
+          example:
+            success: false
+            error:
+              code: INSUFFICIENT_ROLE
+              message: Your event role cannot perform this action
+    ProfileUnavailable:
+      description: Cognito profile could not be retrieved
+      content:
+        application/json:
+          example:
+            success: false
+            error:
+              code: COGNITO_PROFILE_UNAVAILABLE
+              message: Could not retrieve the authenticated Cognito profile

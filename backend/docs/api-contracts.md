@@ -1,6 +1,8 @@
-# API contracts (Phase 1)
+# API contracts
 
-No business APIs or authentication flows are included in Phase 1.
+The Phase 2 Cognito, profile, event, membership, and join-code contracts—with sample requests and responses—are documented in [openapi.yaml](./openapi.yaml). React integration and Cognito setup are in [authentication.md](./authentication.md).
+
+## Phase 1 health APIs
 
 ## `GET /`
 

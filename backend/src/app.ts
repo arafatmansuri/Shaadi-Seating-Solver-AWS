@@ -5,6 +5,9 @@ import { corsOrigins } from './config/env.js';
 import { checkDatabaseConnection } from './config/database.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { createHealthRouter, type DatabaseCheck } from './routes/health-routes.js';
+import { createAuthRouter } from './routes/auth-routes.js';
+import { createEventRouter } from './routes/event-routes.js';
+import { createUserRouter } from './routes/user-routes.js';
 import { sendSuccess } from './utils/api-response.js';
 
 export function createApp(databaseCheck: DatabaseCheck = checkDatabaseConnection): Express {
@@ -19,6 +22,9 @@ export function createApp(databaseCheck: DatabaseCheck = checkDatabaseConnection
     sendSuccess(response, { status: 'ok' }, 'Server is running!');
   });
   app.use('/api/v1/health', createHealthRouter(databaseCheck));
+  app.use('/api/v1/auth', createAuthRouter());
+  app.use('/api/v1/events', createEventRouter());
+  app.use('/api/v1/users', createUserRouter());
   app.use(notFoundHandler);
   app.use(errorHandler);
 

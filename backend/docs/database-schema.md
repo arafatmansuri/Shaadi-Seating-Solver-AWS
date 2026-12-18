@@ -28,8 +28,8 @@ erDiagram
   USER {
     uuid id PK
     string cognito_sub UK
-    string full_name
-    string email UK
+    string full_name "nullable local profile"
+    string email "nullable Cognito profile"
   }
   EVENT {
     uuid id PK
@@ -103,6 +103,8 @@ erDiagram
 ## Integrity and deletion policy
 
 - Event membership is unique per `(eventId, userId)`. Table numbers and plan versions are unique per event.
+- Roles belong to `EVENT_MEMBER`; there is no global wedding role on `USER`. Join codes are restricted to HOST/STAFF by a database check and have a globally unique hash, while ADMIN is assigned at event creation.
+- Cognito profile fields may be null because access tokens do not always contain email or a name. The backend derives identity from the verified Cognito subject, and join-code values are stored only as SHA-256 hashes.
 - Guest names and phone values intentionally have no uniqueness constraint.
 - Table and event capacities must be positive, accessible seats cannot exceed table capacity, event/plan/job input versions are positive, and constraint endpoints must be distinct.
 - A custom unique expression index canonicalizes constraint guest pairs so `(A, B)` and `(B, A)` cannot both be inserted, regardless of constraint type.
@@ -111,4 +113,4 @@ erDiagram
 - User records used as event/plan/job creators are restricted from deletion; membership rows cascade with a deleted user. Use account deactivation rather than deleting historical actors.
 - Prisma's `@updatedAt` sets update timestamps. Database defaults initialize all creation and update timestamps.
 
-`prisma/migrations/` contains the initial generated schema migration and the custom SQL integrity rules. Apply it using `pnpm db:migrate:dev` locally or `pnpm db:migrate:deploy` in a deployment pipeline.
+`prisma/migrations/` contains the initial schema, custom SQL integrity rules, and the Phase 2 nullable-profile/code-index migration. Apply it using `pnpm db:migrate:dev` locally or `pnpm db:migrate:deploy` in a deployment pipeline.
