@@ -1,0 +1,273 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum EventStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum EventRole {
+  ADMIN
+  HOST
+  STAFF
+}
+
+enum RsvpStatus {
+  CONFIRMED
+  PENDING
+  DECLINED
+}
+
+enum TableZone {
+  WARM
+  NEUTRAL
+  COLD
+}
+
+enum ConstraintType {
+  TOGETHER
+  SEPARATE
+}
+
+enum SeatingPlanStatus {
+  DRAFT
+  APPROVED
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OptimizationJobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  INFEASIBLE
+  STALE
+}
+
+enum OptimizationJobType {
+  INITIAL
+  REOPTIMIZATION
+}
+
+model User {
+  id               String            @id @default(uuid()) @db.Uuid
+  cognitoSub       String            @unique @map("cognito_sub")
+  fullName         String            @map("full_name")
+  email            String
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  eventMemberships EventMember[]
+  createdEvents    Event[]           @relation("EventCreator")
+  createdPlans     SeatingPlan[]     @relation("PlanCreator")
+  approvedPlans    SeatingPlan[]     @relation("PlanApprover")
+  optimizationJobs OptimizationJob[] @relation("JobRequester")
+
+  @@map("users")
+}
+
+model Event {
+  id                  String              @id @default(uuid()) @db.Uuid
+  name                String
+  description         String?
+  weddingDate         DateTime            @map("wedding_date") @db.Timestamptz(6)
+  venueName           String              @map("venue_name")
+  venueAddress        String?             @map("venue_address")
+  venueCapacity       Int                 @map("venue_capacity")
+  createdBy           String              @map("created_by") @db.Uuid
+  status              EventStatus         @default(DRAFT)
+  seatingInputVersion Int                 @default(1) @map("seating_input_version")
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  creator             User                @relation("EventCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  members             EventMember[]
+  joinCodes           JoinCode[]
+  familyGroups        FamilyGroup[]
+  guests              Guest[]
+  tables              VenueTable[]
+  constraints         SeatingConstraint[]
+  plans               SeatingPlan[]
+  optimizationJobs    OptimizationJob[]
+
+  @@index([createdBy])
+  @@map("events")
+}
+
+model EventMember {
+  id       String    @id @default(uuid()) @db.Uuid
+  eventId  String    @map("event_id") @db.Uuid
+  userId   String    @map("user_id") @db.Uuid
+  role     EventRole
+  joinedAt DateTime  @default(now()) @map("joined_at") @db.Timestamptz(6)
+  event    Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+  @@map("event_members")
+}
+
+model JoinCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  eventId   String    @map("event_id") @db.Uuid
+  codeHash  String    @map("code_hash")
+  role      EventRole
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  isActive  Boolean   @default(true) @map("is_active")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  event     Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, codeHash])
+  @@index([eventId, isActive, expiresAt])
+  @@map("join_codes")
+}
+
+model FamilyGroup {
+  id          String  @id @default(uuid()) @db.Uuid
+  eventId     String  @map("event_id") @db.Uuid
+  name        String
+  description String?
+  event       Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  guests      Guest[]
+
+  @@unique([eventId, id])
+  @@index([eventId])
+  @@map("family_groups")
+}
+
+model Guest {
+  id                      String              @id @default(uuid()) @db.Uuid
+  eventId                 String              @map("event_id") @db.Uuid
+  familyGroupId           String?             @map("family_group_id") @db.Uuid
+  fullName                String              @map("full_name")
+  phone                   String?
+  isElderly               Boolean             @default(false) @map("is_elderly")
+  requiresAccessibility   Boolean             @default(false) @map("requires_accessibility")
+  requiresDraughtFreeSeat Boolean             @default(false) @map("requires_draught_free_seat")
+  rsvpStatus              RsvpStatus          @default(PENDING) @map("rsvp_status")
+  notes                   String?
+  createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  event                   Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  familyGroup             FamilyGroup?        @relation(fields: [eventId, familyGroupId], references: [eventId, id], onDelete: NoAction)
+  constraintsAsGuestA     SeatingConstraint[] @relation("ConstraintGuestA")
+  constraintsAsGuestB     SeatingConstraint[] @relation("ConstraintGuestB")
+  assignments             SeatingAssignment[]
+
+  @@unique([eventId, id])
+  @@index([eventId, rsvpStatus])
+  @@index([eventId, familyGroupId])
+  @@map("guests")
+}
+
+model VenueTable {
+  id                     String              @id @default(uuid()) @db.Uuid
+  eventId                String              @map("event_id") @db.Uuid
+  tableNumber            Int                 @map("table_number")
+  capacity               Int
+  zone                   TableZone           @default(NEUTRAL)
+  isAccessible           Boolean             @default(false) @map("is_accessible")
+  accessibleSeatCapacity Int                 @default(0) @map("accessible_seat_capacity")
+  nearDraught            Boolean             @default(false) @map("near_draught")
+  positionX              Float?              @map("position_x")
+  positionY              Float?              @map("position_y")
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  event                  Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  assignments            SeatingAssignment[]
+
+  @@unique([eventId, tableNumber])
+  @@unique([eventId, id])
+  @@index([eventId, zone])
+  @@map("venue_tables")
+}
+
+model SeatingConstraint {
+  id             String         @id @default(uuid()) @db.Uuid
+  eventId        String         @map("event_id") @db.Uuid
+  guestAId       String         @map("guest_a_id") @db.Uuid
+  guestBId       String         @map("guest_b_id") @db.Uuid
+  constraintType ConstraintType @map("constraint_type")
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  event          Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  guestA         Guest          @relation("ConstraintGuestA", fields: [eventId, guestAId], references: [eventId, id], onDelete: Cascade)
+  guestB         Guest          @relation("ConstraintGuestB", fields: [eventId, guestBId], references: [eventId, id], onDelete: Cascade)
+
+  @@unique([eventId, id])
+  @@index([eventId, guestAId])
+  @@index([eventId, guestBId])
+  @@map("seating_constraints")
+}
+
+model SeatingPlan {
+  id             String              @id @default(uuid()) @db.Uuid
+  eventId        String              @map("event_id") @db.Uuid
+  version        Int
+  status         SeatingPlanStatus   @default(DRAFT)
+  score          Float?
+  previousPlanId String?             @map("previous_plan_id") @db.Uuid
+  inputVersion   Int                 @map("input_version")
+  createdBy      String              @map("created_by") @db.Uuid
+  approvedBy     String?             @map("approved_by") @db.Uuid
+  approvedAt     DateTime?           @map("approved_at") @db.Timestamptz(6)
+  publishedAt    DateTime?           @map("published_at") @db.Timestamptz(6)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  event          Event               @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  creator        User                @relation("PlanCreator", fields: [createdBy], references: [id], onDelete: Restrict)
+  approver       User?               @relation("PlanApprover", fields: [approvedBy], references: [id], onDelete: Restrict)
+  previousPlan   SeatingPlan?        @relation("PlanLineage", fields: [eventId, previousPlanId], references: [eventId, id], onDelete: Restrict)
+  nextPlans      SeatingPlan[]       @relation("PlanLineage")
+  assignments    SeatingAssignment[]
+  resultJobs     OptimizationJob[]   @relation("JobResultPlan")
+
+  @@unique([eventId, id])
+  @@unique([eventId, version])
+  @@index([eventId, status, createdAt])
+  @@map("seating_plans")
+}
+
+model SeatingAssignment {
+  id               String      @id @default(uuid()) @db.Uuid
+  eventId          String      @map("event_id") @db.Uuid
+  planId           String      @map("plan_id") @db.Uuid
+  guestId          String      @map("guest_id") @db.Uuid
+  tableId          String      @map("table_id") @db.Uuid
+  assignmentReason String?     @map("assignment_reason")
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  plan             SeatingPlan @relation(fields: [eventId, planId], references: [eventId, id], onDelete: Restrict)
+  guest            Guest       @relation(fields: [eventId, guestId], references: [eventId, id], onDelete: Restrict)
+  table            VenueTable  @relation(fields: [eventId, tableId], references: [eventId, id], onDelete: Restrict)
+
+  @@unique([planId, guestId])
+  @@index([eventId, tableId])
+  @@map("seating_assignments")
+}
+
+model OptimizationJob {
+  id            String                @id @default(uuid()) @db.Uuid
+  eventId       String                @map("event_id") @db.Uuid
+  requestedBy   String                @map("requested_by") @db.Uuid
+  status        OptimizationJobStatus @default(QUEUED)
+  jobType       OptimizationJobType   @map("job_type")
+  inputVersion  Int                   @map("input_version")
+  inputSnapshot Json                  @map("input_snapshot")
+  resultPlanId  String?               @map("result_plan_id") @db.Uuid
+  errorDetails  Json?                 @map("error_details")
+  startedAt     DateTime?             @map("started_at") @db.Timestamptz(6)
+  completedAt   DateTime?             @map("completed_at") @db.Timestamptz(6)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  event         Event                 @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  requester     User                  @relation("JobRequester", fields: [requestedBy], references: [id], onDelete: Restrict)
+  resultPlan    SeatingPlan?          @relation("JobResultPlan", fields: [eventId, resultPlanId], references: [eventId, id], onDelete: Restrict)
+
+  @@index([eventId, status, createdAt])
+  @@index([requestedBy])
+  @@map("optimization_jobs")
+}
