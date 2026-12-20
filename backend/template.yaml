@@ -1,0 +1,115 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: ShaadiSync backend API (API Gateway HTTP API + Lambda + Amazon Cognito)
+
+Parameters:
+  CorsOrigin:
+    Type: String
+    Description: Exact HTTPS origin of the deployed AWS Amplify frontend
+  DatabaseUrl:
+    Type: String
+    NoEcho: true
+    Description: PostgreSQL connection string (use RDS Proxy endpoint in production)
+  CognitoCallbackUrl:
+    Type: String
+    Description: Frontend callback URL for Cognito hosted UI
+
+Resources:
+  ShaadiSyncUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: shaadisync-users
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  ShaadiSyncUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: shaadisync-spa
+      UserPoolId: !Ref ShaadiSyncUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - profile
+        - aws.cognito.signin.user.admin
+      CallbackURLs:
+        - !Ref CognitoCallbackUrl
+      LogoutURLs:
+        - !Ref CorsOrigin
+      SupportedIdentityProviders:
+        - COGNITO
+
+  ShaadiSyncHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsOrigin
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - PUT
+          - DELETE
+          - OPTIONS
+
+  ShaadiSyncApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs20.x
+      Handler: dist/lambda.handler
+      CodeUri: .
+      MemorySize: 512
+      Timeout: 29
+      Environment:
+        Variables:
+          NODE_ENV: production
+          DATABASE_URL: !Ref DatabaseUrl
+          CORS_ORIGIN: !Ref CorsOrigin
+          AWS_REGION: !Ref AWS::Region
+          COGNITO_USER_POOL_ID: !Ref ShaadiSyncUserPool
+          COGNITO_CLIENT_ID: !Ref ShaadiSyncUserPoolClient
+          ENABLE_LOCAL_TEST_AUTH: 'false'
+      Events:
+        ProxyApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSyncHttpApi
+            Path: /{proxy+}
+            Method: ANY
+        RootApi:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ShaadiSyncHttpApi
+            Path: /
+            Method: ANY
+
+Outputs:
+  ApiBaseUrl:
+    Description: HTTP API Gateway base URL (set as VITE_API_BASE_URL)
+    Value: !Sub 'https://${ShaadiSyncHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  CognitoUserPoolId:
+    Description: Set as VITE_COGNITO_USER_POOL_ID
+    Value: !Ref ShaadiSyncUserPool
+  CognitoClientId:
+    Description: Set as VITE_COGNITO_CLIENT_ID
+    Value: !Ref ShaadiSyncUserPoolClient

@@ -755,6 +755,266 @@ paths:
           description: Member not found in this event
         '409':
           description: Last administrator cannot be removed
+  /auth/local-token:
+    post:
+      security: []
+      summary: Issue a development-only local test access token
+      description: Registered ONLY when NODE_ENV=development and ENABLE_LOCAL_TEST_AUTH=true. Rate-limited (30 req / 15 min).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                fullName: { type: string }
+      responses:
+        '200': { description: Local access token issued }
+        '404': { description: Disabled outside development }
+        '429': { description: Rate limited }
+  /events/{eventId}/duplicate:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    post:
+      summary: Duplicate an event transactionally (ADMIN only)
+      description: Copies event settings, families, tables, guests (fresh invitation codes), and remapped constraints. Never copies old members or join codes.
+      responses:
+        '201': { description: Event duplicated with fresh HOST/STAFF join codes }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Event not found }
+  /events/{eventId}/families:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    get:
+      summary: List family groups (ADMIN, HOST)
+      responses:
+        '200': { description: Family groups list }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Create a family group (ADMIN, HOST)
+      responses:
+        '201': { description: Family group created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/families/{familyId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: familyId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      summary: Update a family group (ADMIN, HOST)
+      responses:
+        '200': { description: Family group updated }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Family not found }
+    delete:
+      summary: Delete a family group and unlink guests (ADMIN, HOST)
+      responses:
+        '200': { description: Family group deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Family not found }
+  /events/{eventId}/guests:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    get:
+      summary: List guests (ADMIN, HOST, STAFF — STAFF omits email, phone, and notes)
+      parameters:
+        - { name: search, in: query, schema: { type: string } }
+        - { name: rsvpStatus, in: query, schema: { type: string, enum: [CONFIRMED, PENDING, DECLINED] } }
+        - { name: familyGroupId, in: query, schema: { type: string, format: uuid } }
+        - { name: category, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Guests list }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Create a guest (ADMIN, HOST)
+      description: Generates a cryptographically random unique invitation code if omitted (with collision retry).
+      responses:
+        '201': { description: Guest created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: DUPLICATE_INVITATION_CODE }
+  /events/{eventId}/guests/import:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    post:
+      summary: Bulk import guests from CSV (ADMIN, HOST; max 1000 rows)
+      responses:
+        '201': { description: Guests imported }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/guests/bulk-rsvp:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    patch:
+      summary: Bulk update RSVP status (ADMIN, HOST)
+      responses:
+        '200': { description: RSVPs updated }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/guests/bulk-delete:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    post:
+      summary: Bulk delete guests not in a published plan (ADMIN, HOST)
+      responses:
+        '200': { description: Guests deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: GUEST_IN_PUBLISHED_PLAN }
+  /events/{eventId}/guests/{guestId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: guestId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Get a single guest (ADMIN, HOST)
+      responses:
+        '200': { description: Guest details }
+        '404': { description: Guest not found }
+    patch:
+      summary: Update a guest (ADMIN, HOST)
+      responses:
+        '200': { description: Guest updated }
+        '404': { description: Guest not found }
+    delete:
+      summary: Delete a guest not in a published plan (ADMIN, HOST)
+      responses:
+        '200': { description: Guest deleted }
+        '409': { description: GUEST_IN_PUBLISHED_PLAN }
+  /events/{eventId}/guests/{guestId}/check-in:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: guestId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      summary: Toggle or set guest check-in status (ADMIN, HOST, STAFF)
+      responses:
+        '200': { description: Check-in updated with timestamp }
+        '404': { description: Guest not found }
+  /events/{eventId}/constraints:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    get:
+      summary: List seating constraints (ADMIN, HOST only — hidden from STAFF)
+      responses:
+        '200': { description: Seating constraints }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      summary: Create TOGETHER or SEPARATE constraint (ADMIN, HOST)
+      responses:
+        '201': { description: Constraint created }
+        '409': { description: DUPLICATE_CONSTRAINT }
+  /events/{eventId}/constraints/{constraintId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: constraintId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      summary: Delete seating constraint (ADMIN, HOST)
+      responses:
+        '200': { description: Constraint deleted }
+        '404': { description: Constraint not found }
+  /events/{eventId}/plans:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    get:
+      summary: List seating plan versions (ADMIN, HOST)
+      responses:
+        '200': { description: Seating plans }
+  /events/{eventId}/plans/active:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    get:
+      summary: Get latest active seating plan (STAFF sees PUBLISHED only)
+      responses:
+        '200': { description: Active seating plan or null }
+  /events/{eventId}/plans/{planId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Get seating plan by ID (STAFF restricted to PUBLISHED)
+      responses:
+        '200': { description: Seating plan }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/plans/{planId}/assignments:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Manually assign or lock/unlock a guest seat (ADMIN, HOST)
+      responses:
+        '200': { description: Seat assigned }
+        '409': { description: PLAN_ARCHIVED, PLAN_IMMUTABLE, or CONSTRAINT_VIOLATION }
+  /events/{eventId}/plans/{planId}/swap:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Swap two assigned seats (ADMIN, HOST)
+      responses:
+        '200': { description: Seats swapped }
+        '409': { description: PLAN_ARCHIVED, PLAN_IMMUTABLE, ASSIGNMENT_LOCKED, or CONSTRAINT_VIOLATION }
+  /events/{eventId}/plans/{planId}/assignments/{guestId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: guestId, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      summary: Remove guest assignment from draft plan (ADMIN, HOST)
+      responses:
+        '200': { description: Assignment removed }
+        '409': { description: PLAN_ARCHIVED or PLAN_IMMUTABLE }
+  /events/{eventId}/plans/{planId}/approve:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Approve a draft seating plan (ADMIN, HOST)
+      responses:
+        '200': { description: Seating plan approved }
+        '409': { description: PLAN_ARCHIVED }
+  /events/{eventId}/plans/{planId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Publish a valid seating plan (ADMIN only; hard-blocks violations)
+      responses:
+        '200': { description: Seating plan published }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: PLAN_ARCHIVED or HARD_CONSTRAINT_VIOLATION }
+  /events/{eventId}/plans/{planId}/archive:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: planId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      summary: Archive or reject a draft seating plan (ADMIN, HOST; idempotent)
+      responses:
+        '200': { description: Seating plan archived }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /events/{eventId}/optimize:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    post:
+      summary: Run deterministic seating optimization or reoptimization (ADMIN, HOST)
+      responses:
+        '201': { description: Optimization completed and draft plan persisted }
+        '409': { description: OPTIMIZATION_IN_PROGRESS }
+  /events/{eventId}/optimization-jobs:
+    parameters: [{ $ref: '#/components/parameters/EventId' }]
+    get:
+      summary: List recent optimization jobs (ADMIN, HOST)
+      responses:
+        '200': { description: Optimization jobs list }
+  /events/{eventId}/optimization-jobs/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: jobId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      summary: Get optimization job details (ADMIN, HOST)
+      responses:
+        '200': { description: Optimization job }
+        '404': { description: Job not found }
+  /public/events/{eventId}/lookup:
+    parameters:
+      - $ref: '#/components/parameters/EventId'
+      - { name: code, in: query, required: true, schema: { type: string } }
+    get:
+      security: []
+      summary: Privacy-safe public guest table finder (30 req / min)
+      description: Returns only published seat info. Never exposes email, phone, notes, or conflicts.
+      responses:
+        '200': { description: Guest seat lookup result }
+        '404': { description: INVITATION_NOT_FOUND }
+        '429': { description: LOOKUP_RATE_LIMITED }
 components:
   securitySchemes:
     CognitoAccessToken:

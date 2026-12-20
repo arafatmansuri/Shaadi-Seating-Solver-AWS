@@ -13,6 +13,9 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/primitives';
+import { isBackendMode } from '@/config/env';
+import { guestsApi } from '@/services/api/awsServices';
+import { refreshBackendEventDetails } from '@/store/useBackendSync';
 import { useWeddingStore } from '@/store/useWeddingStore';
 
 export function CheckInPage() {
@@ -131,12 +134,28 @@ export function CheckInPage() {
                     size="sm"
                     variant={g.checkedIn ? 'outline' : 'success'}
                     onClick={() => {
-                      toggleCheckIn(g.id);
-                      toast.success(
-                        g.checkedIn
-                          ? `Undid check-in for ${g.fullName}`
-                          : `Checked in ${g.fullName}`,
-                      );
+                      if (!isBackendMode()) {
+                        toggleCheckIn(g.id);
+                        toast.success(
+                          g.checkedIn
+                            ? `Undid check-in for ${g.fullName}`
+                            : `Checked in ${g.fullName}`,
+                        );
+                        return;
+                      }
+                      void guestsApi
+                        .toggleCheckIn(activeEventId, g.id, !g.checkedIn)
+                        .then(async () => {
+                          await refreshBackendEventDetails(activeEventId);
+                          toast.success(
+                            g.checkedIn
+                              ? `Undid check-in for ${g.fullName}`
+                              : `Checked in ${g.fullName}`,
+                          );
+                        })
+                        .catch((err: unknown) =>
+                          toast.error(err instanceof Error ? err.message : 'Check-in update failed'),
+                        );
                     }}
                   >
                     {g.checkedIn ? (

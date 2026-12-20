@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { APP_CONFIG } from '@/config/env';
+import { APP_CONFIG, isBackendMode } from '@/config/env';
 import {
   buildScenarioDataset,
   createDefaultEvents,
@@ -137,7 +137,27 @@ function buildFreshSeedState(): PersistedData {
   };
 }
 
+function buildEmptyBackendState(): PersistedData {
+  return {
+    version: APP_CONFIG.storageVersion,
+    activeEventId: '',
+    activeScenario: 'default',
+    events: [],
+    guestsByEvent: {},
+    familiesByEvent: {},
+    venuesByEvent: {},
+    conflictsByEvent: {},
+    assignmentsByEvent: {},
+    optimizationHistoryByEvent: {},
+    activitiesByEvent: {},
+    settings: DEFAULT_SETTINGS,
+  };
+}
+
 function loadStateFromStorage(): PersistedData {
+  if (isBackendMode()) {
+    return buildEmptyBackendState();
+  }
   try {
     const raw = localStorage.getItem(APP_CONFIG.storageKey);
     if (!raw) return buildFreshSeedState();
@@ -160,6 +180,7 @@ function loadStateFromStorage(): PersistedData {
 }
 
 function saveState(state: PersistedData) {
+  if (isBackendMode()) return;
   try {
     localStorage.setItem(APP_CONFIG.storageKey, JSON.stringify(state));
   } catch {

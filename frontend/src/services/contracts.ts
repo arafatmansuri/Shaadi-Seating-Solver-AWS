@@ -13,7 +13,7 @@ import type {
 
 export interface OptimizationJobStatus {
   jobId: string;
-  status: 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
+  status: 'QUEUED' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'INFEASIBLE' | 'STALE';
   stage: string;
   result?: OptimizationRun;
   error?: string;

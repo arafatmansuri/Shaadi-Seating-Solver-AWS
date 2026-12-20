@@ -16,11 +16,16 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { ConfirmDialog, EmptyState } from '@/components/common/StatusFeedback';
+import { TeamAccessDialog } from '@/components/events/TeamAccessDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { isBackendMode } from '@/config/env';
+import { eventsApi } from '@/services/api/awsServices';
+import { refreshBackendEvents } from '@/store/useBackendSync';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useWeddingStore } from '@/store/useWeddingStore';
 import type { EventStatus, EventType, WeddingEvent } from '@/types';
 
@@ -56,6 +61,18 @@ export function EventsPage() {
   const [dialogOpen, setDialogOpen] = React.useState(false);
   const [editingEvent, setEditingEvent] = React.useState<WeddingEvent | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<WeddingEvent | null>(null);
+  const [joinOpen, setJoinOpen] = React.useState(false);
+  const [joinCode, setJoinCode] = React.useState('');
+  const [teamTarget, setTeamTarget] = React.useState<WeddingEvent | null>(null);
+  const [submitting, setSubmitting] = React.useState(false);
+  const memberships = useAuthStore((s) => s.memberships);
+  const backendMode = isBackendMode();
+
+  const isAdminForEvent = (eventId: string) => {
+    if (!backendMode) return true;
+    const m = memberships.find((item) => item.event.id === eventId);
+    return !m || m.role === 'ADMIN';
+  };
 
   const {
     register,
@@ -102,19 +119,67 @@ export function EventsPage() {
     setDialogOpen(true);
   };
 
-  const onSubmit = (values: EventFormValues) => {
-    if (editingEvent) {
-      updateEvent(editingEvent.id, values);
-      toast.success(`Updated "${values.name}"`);
-    } else {
-      addEvent({
-        ...values,
-        eventType: values.eventType as EventType,
-        status: values.status as EventStatus,
-      });
-      toast.success(`Created and activated "${values.name}"`);
+  const onSubmit = async (values: EventFormValues) => {
+    if (!backendMode) {
+      if (editingEvent) {
+        updateEvent(editingEvent.id, values);
+        toast.success(`Updated "${values.name}"`);
+      } else {
+        addEvent({
+          ...values,
+          eventType: values.eventType as EventType,
+          status: values.status as EventStatus,
+        });
+        toast.success(`Created and activated "${values.name}"`);
+      }
+      setDialogOpen(false);
+      return;
     }
-    setDialogOpen(false);
+
+    setSubmitting(true);
+    try {
+      if (editingEvent) {
+        await eventsApi.update(editingEvent.id, values);
+        toast.success(`Updated "${values.name}"`);
+      } else {
+        const res = await eventsApi.create({
+          ...values,
+          eventType: values.eventType as EventType,
+          status: values.status as EventStatus,
+        });
+        setActiveEvent(res.event.id);
+        const hostCode = res.joinCodes.find((c) => c.role === 'HOST')?.code;
+        toast.success(
+          hostCode
+            ? `Created "${values.name}". HOST join code: ${hostCode}`
+            : `Created and activated "${values.name}"`,
+        );
+      }
+      await refreshBackendEvents();
+      setDialogOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save event');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleJoinSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!joinCode.trim()) return;
+    setSubmitting(true);
+    try {
+      const res = await eventsApi.joinByCode(joinCode.trim());
+      toast.success(`Joined "${res.event.name}" as ${res.role}`);
+      setJoinCode('');
+      setJoinOpen(false);
+      await refreshBackendEvents();
+      setActiveEvent(res.event.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to join event');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const filtered = events.filter((ev) => {
@@ -136,10 +201,17 @@ export function EventsPage() {
             Manage multiple independent wedding functions and switch the active planning workspace.
           </p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus className="h-4 w-4" />
-          Create Event
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {backendMode && (
+            <Button variant="outline" onClick={() => setJoinOpen(true)}>
+              Join by Code
+            </Button>
+          )}
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" />
+            Create Event
+          </Button>
+        </div>
       </div>
 
       {/* Filters & View Switch */}
@@ -266,20 +338,47 @@ export function EventsPage() {
                       {isActive ? 'Selected' : 'Select Event'}
                     </Button>
                     <div className="flex gap-1.5">
+                      {backendMode && isAdminForEvent(ev.id) && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setTeamTarget(ev)}
+                          aria-label="Manage team and join codes"
+                        >
+                          Team
+                        </Button>
+                      )}
+                      {isAdminForEvent(ev.id) && (
                       <Button size="sm" variant="outline" onClick={() => openEdit(ev)} aria-label="Edit event">
                         <Edit3 className="h-3.5 w-3.5" />
                       </Button>
+                      )}
+                      {isAdminForEvent(ev.id) && (
                       <Button
                         size="sm"
                         variant="outline"
                         aria-label="Duplicate event"
                         onClick={() => {
-                          duplicateEvent(ev.id);
-                          toast.success(`Duplicated "${ev.name}"`);
+                          if (!backendMode) {
+                            duplicateEvent(ev.id);
+                            toast.success(`Duplicated "${ev.name}"`);
+                            return;
+                          }
+                          void eventsApi
+                            .duplicate(ev.id)
+                            .then(async (res) => {
+                              await refreshBackendEvents();
+                              setActiveEvent(res.event.id);
+                              toast.success(`Duplicated "${ev.name}"`);
+                            })
+                            .catch((err: unknown) =>
+                              toast.error(err instanceof Error ? err.message : 'Duplicate failed'),
+                            );
                         }}
                       >
                         <Copy className="h-3.5 w-3.5" />
                       </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
@@ -442,11 +541,63 @@ export function EventsPage() {
         confirmLabel="Delete Event"
         destructive
         onConfirm={() => {
-          if (deleteTarget) {
+          if (!deleteTarget) return;
+          if (!backendMode) {
             deleteEvent(deleteTarget.id);
             toast.success(`Deleted "${deleteTarget.name}"`);
+            return;
           }
+          void eventsApi
+            .remove(deleteTarget.id)
+            .then(async (res) => {
+              await refreshBackendEvents();
+              toast.success(
+                res.archived
+                  ? `Archived "${deleteTarget.name}" (contains guests or plans)`
+                  : `Deleted "${deleteTarget.name}"`,
+              );
+            })
+            .catch((err: unknown) => {
+              toast.error(err instanceof Error ? err.message : 'Failed to delete event');
+            });
         }}
+      />
+
+      <Dialog open={joinOpen} onOpenChange={setJoinOpen}>
+        <DialogHeader>
+          <DialogTitle>Join Event with Code</DialogTitle>
+          <DialogDescription>
+            Enter a HOST or STAFF invitation code shared by the event administrator.
+          </DialogDescription>
+        </DialogHeader>
+        <form onSubmit={handleJoinSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="join-event-code">Join Code</Label>
+            <Input
+              id="join-event-code"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value)}
+              placeholder="XXXX-XXXX-XXXX-XXXX"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setJoinOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? 'Joining...' : 'Join Event'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
+      <TeamAccessDialog
+        open={Boolean(teamTarget)}
+        onOpenChange={(open) => {
+          if (!open) setTeamTarget(null);
+        }}
+        eventId={teamTarget?.id ?? null}
+        eventName={teamTarget?.name ?? ''}
       />
     </div>
   );

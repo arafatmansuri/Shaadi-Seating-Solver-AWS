@@ -1,3 +1,4 @@
+import * as React from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,6 +12,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/primitives';
+import { isBackendMode } from '@/config/env';
+import { seatingApi } from '@/services/api/awsServices';
+import { useActiveEventRole } from '@/store/useAuthStore';
+import { refreshBackendEventDetails, useBackendPlanStore } from '@/store/useBackendSync';
 import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
 import type { ScenarioId } from '@/types';
 
@@ -69,11 +74,65 @@ export function OptimizationResultsPage() {
   const runOptimization = useWeddingStore((s) => s.runOptimization);
   const loadScenario = useWeddingStore((s) => s.loadScenario);
   const breakdown = useCurrentEventBreakdown();
+  const activePlanId = useBackendPlanStore((s) => s.activePlanId);
+  const activePlanStatus = useBackendPlanStore((s) => s.activePlanStatus);
+  const backendJobs = useBackendPlanStore((s) => s.jobs);
+  const role = useActiveEventRole(activeEventId);
+  const canOptimize = !isBackendMode() || role === 'ADMIN' || role === 'HOST' || role === null;
+  const canPublish = !isBackendMode() || role === 'ADMIN' || role === null;
+  const [busy, setBusy] = React.useState(false);
+  const backendMode = isBackendMode();
 
   const latestRun = history[0];
   const previousRun = history[1];
   const totalSeats = (venue?.tables ?? []).reduce((sum, t) => sum + t.capacity, 0);
   const utilization = totalSeats > 0 ? Math.round(((breakdown?.assignedCount ?? 0) / totalSeats) * 100) : 0;
+
+  const handleRunOptimization = async () => {
+    if (!backendMode) {
+      const run = runOptimization('manual', false);
+      toast.success(`Optimization finished in ${run.durationMs}ms`);
+      return;
+    }
+    setBusy(true);
+    try {
+      await seatingApi.runOptimization(activeEventId, 'INITIAL', false);
+      await refreshBackendEventDetails(activeEventId);
+      toast.success('Backend seating optimization completed');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Optimization failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleApprovePlan = async () => {
+    if (!activePlanId) return;
+    setBusy(true);
+    try {
+      await seatingApi.approvePlan(activeEventId, activePlanId);
+      await refreshBackendEventDetails(activeEventId);
+      toast.success('Seating plan approved');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Approval failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublishPlan = async () => {
+    if (!activePlanId) return;
+    setBusy(true);
+    try {
+      await seatingApi.publishPlan(activeEventId, activePlanId);
+      await refreshBackendEventDetails(activeEventId);
+      toast.success('Seating plan published for guests and check-in staff');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Cannot publish plan');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -82,17 +141,33 @@ export function OptimizationResultsPage() {
           <h1 className="font-heading text-2xl font-bold text-[#242424]">Optimization Results</h1>
           <p className="text-sm text-[#737373]">
             Transparent constraint validation, weighted soft scoring, and before-and-after diffs.
+            {backendMode && activePlanStatus && (
+              <> Plan status: <strong>{activePlanStatus}</strong></>
+            )}
           </p>
         </div>
-        <Button
-          onClick={() => {
-            const run = runOptimization('manual', false);
-            toast.success(`Optimization finished in ${run.durationMs}ms`);
-          }}
-        >
-          <Sparkles className="h-4 w-4" />
-          Run Local Heuristic Solver
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {backendMode && canOptimize && activePlanId && activePlanStatus === 'DRAFT' && (
+            <Button variant="outline" disabled={busy} onClick={() => void handleApprovePlan()}>
+              Approve Plan
+            </Button>
+          )}
+          {backendMode && canPublish && activePlanId && activePlanStatus !== 'PUBLISHED' && (
+            <Button variant="outline" disabled={busy} onClick={() => void handlePublishPlan()}>
+              Publish Plan
+            </Button>
+          )}
+          {canOptimize && (
+            <Button disabled={busy} onClick={() => void handleRunOptimization()}>
+              <Sparkles className="h-4 w-4" />
+              {busy
+                ? 'Optimizing...'
+                : backendMode
+                  ? 'Run Server Optimization'
+                  : 'Run Local Heuristic Solver'}
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Local Workflow Pipeline */}
@@ -314,7 +389,41 @@ export function OptimizationResultsPage() {
           <CardTitle>Optimization Run History</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5 text-xs">
-          {history.map((run) => (
+          {backendMode ? (
+            backendJobs.length === 0 ? (
+              <p className="text-[#737373]">No server optimization jobs recorded yet for this event.</p>
+            ) : (
+              backendJobs.map((job) => (
+                <div
+                  key={job.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8DFD0] bg-[#FAF8F3] p-3.5"
+                >
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={
+                        job.status === 'COMPLETED'
+                          ? 'success'
+                          : job.status === 'FAILED' || job.status === 'INFEASIBLE'
+                            ? 'destructive'
+                            : 'warning'
+                      }
+                    >
+                      {job.status}
+                    </Badge>
+                    <span className="font-semibold">{job.jobType}</span>
+                    <span className="text-[#737373]">v{job.inputVersion}</span>
+                  </div>
+                  <div className="flex items-center gap-4 text-[#737373] tabular-nums">
+                    {job.completedAt && (
+                      <span>{new Date(job.completedAt).toLocaleTimeString()}</span>
+                    )}
+                    <span>{new Date(job.createdAt).toLocaleDateString()}</span>
+                  </div>
+                </div>
+              ))
+            )
+          ) : (
+            history.map((run) => (
             <div
               key={run.id}
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E8DFD0] bg-[#FAF8F3] p-3.5"
@@ -349,7 +458,7 @@ export function OptimizationResultsPage() {
                 <span>{new Date(run.timestamp).toLocaleTimeString()}</span>
               </div>
             </div>
-          ))}
+          )))}
         </CardContent>
       </Card>
     </div>

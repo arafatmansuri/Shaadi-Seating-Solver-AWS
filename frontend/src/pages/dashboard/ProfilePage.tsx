@@ -5,21 +5,34 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
 import { getInitials } from '@/lib/utils';
+import { isBackendMode } from '@/config/env';
 import { useAuthStore } from '@/store/useAuthStore';
 
 export function ProfilePage() {
   const user = useAuthStore((s) => s.user);
+  const memberships = useAuthStore((s) => s.memberships);
   const updateProfile = useAuthStore((s) => s.updateProfile);
+  const backendMode = isBackendMode();
 
   const [fullName, setFullName] = React.useState(user?.fullName ?? '');
   const [organization, setOrganization] = React.useState(user?.organization ?? '');
   const [email, setEmail] = React.useState(user?.email ?? '');
   const [role, setRole] = React.useState(user?.role ?? 'Lead Wedding Planner');
+  const [saving, setSaving] = React.useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile({ fullName, organization, email, role });
-    toast.success('Updated planner profile');
+    setSaving(true);
+    try {
+      await updateProfile(
+        backendMode ? { fullName } : { fullName, organization, email, role },
+      );
+      toast.success('Updated planner profile');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update profile');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -60,6 +73,7 @@ export function ProfilePage() {
                 <Input
                   id="prof-org"
                   value={organization}
+                  disabled={backendMode}
                   onChange={(e) => setOrganization(e.target.value)}
                 />
               </div>
@@ -71,15 +85,29 @@ export function ProfilePage() {
                   id="prof-email"
                   type="email"
                   value={email}
+                  disabled={backendMode}
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="prof-role">Role</Label>
-                <Input id="prof-role" value={role} onChange={(e) => setRole(e.target.value)} />
+                <Input
+                  id="prof-role"
+                  value={role}
+                  disabled={backendMode}
+                  onChange={(e) => setRole(e.target.value)}
+                />
               </div>
             </div>
-            <Button type="submit">Save Profile</Button>
+            {backendMode && (
+              <p className="text-xs text-[#737373]">
+                Email is managed by your identity provider and roles are scoped per event membership
+                ({memberships.length} active membership{memberships.length === 1 ? '' : 's'}).
+              </p>
+            )}
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Profile'}
+            </Button>
           </form>
         </CardContent>
       </Card>

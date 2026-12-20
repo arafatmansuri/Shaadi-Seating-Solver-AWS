@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { EventRole, EventStatus, TableZone, type Prisma } from '@prisma/client';
 import { prisma } from '../config/database.js';
 import { env } from '../config/env.js';
@@ -6,42 +7,57 @@ import { generateJoinCode, hashJoinCode, isJoinCodeFormatValid } from '../utils/
 
 export interface CreateEventInput {
   name: string;
+  coupleTitle?: string | undefined;
+  eventType?: string | undefined;
+  startTime?: string | undefined;
   description?: string | undefined;
   weddingDate: string;
   venueName: string;
   venueAddress?: string | undefined;
   venueCapacity: number;
+  weights?: Record<string, number> | undefined;
   status?: EventStatus | undefined;
 }
 
 export interface UpdateEventInput {
   name?: string | undefined;
+  coupleTitle?: string | null | undefined;
+  eventType?: string | null | undefined;
+  startTime?: string | null | undefined;
   description?: string | null | undefined;
   weddingDate?: string | undefined;
   venueName?: string | undefined;
   venueAddress?: string | null | undefined;
   venueCapacity?: number | undefined;
+  weights?: Record<string, number> | undefined;
+  venueFeatures?: Array<Record<string, unknown>> | undefined;
   status?: EventStatus | undefined;
 }
 
 export interface VenueTableInput {
+  name?: string | undefined;
   tableNumber: number;
   capacity: number;
   zone: TableZone;
   isAccessible: boolean;
   accessibleSeatCapacity: number;
   nearDraught: boolean;
+  isVipPreferred?: boolean | undefined;
+  locked?: boolean | undefined;
   positionX?: number | undefined;
   positionY?: number | undefined;
 }
 
 export interface VenueTableUpdateInput {
+  name?: string | null | undefined;
   tableNumber?: number | undefined;
   capacity?: number | undefined;
   zone?: TableZone | undefined;
   isAccessible?: boolean | undefined;
   accessibleSeatCapacity?: number | undefined;
   nearDraught?: boolean | undefined;
+  isVipPreferred?: boolean | undefined;
+  locked?: boolean | undefined;
   positionX?: number | null | undefined;
   positionY?: number | null | undefined;
 }
@@ -57,11 +73,15 @@ export async function createEvent(input: CreateEventInput, creatorId: string) {
     const createdEvent = await transaction.event.create({
       data: {
         name: input.name,
+        ...(input.coupleTitle === undefined ? {} : { coupleTitle: input.coupleTitle }),
+        ...(input.eventType === undefined ? {} : { eventType: input.eventType }),
+        ...(input.startTime === undefined ? {} : { startTime: input.startTime }),
         ...(input.description === undefined ? {} : { description: input.description }),
         weddingDate: new Date(input.weddingDate),
         venueName: input.venueName,
         ...(input.venueAddress === undefined ? {} : { venueAddress: input.venueAddress }),
         venueCapacity: input.venueCapacity,
+        ...(input.weights === undefined ? {} : { weights: input.weights as Prisma.InputJsonValue }),
         ...(input.status === undefined ? {} : { status: input.status }),
         createdBy: creatorId,
       },
@@ -123,11 +143,18 @@ export async function updateEvent(eventId: string, input: UpdateEventInput) {
     }
     const data: Prisma.EventUpdateInput = {};
     if (input.name !== undefined) data.name = input.name;
+    if (input.coupleTitle !== undefined) data.coupleTitle = input.coupleTitle;
+    if (input.eventType !== undefined) data.eventType = input.eventType;
+    if (input.startTime !== undefined) data.startTime = input.startTime;
     if (input.description !== undefined) data.description = input.description;
     if (input.weddingDate !== undefined) data.weddingDate = new Date(input.weddingDate);
     if (input.venueName !== undefined) data.venueName = input.venueName;
     if (input.venueAddress !== undefined) data.venueAddress = input.venueAddress;
     if (input.venueCapacity !== undefined) data.venueCapacity = input.venueCapacity;
+    if (input.weights !== undefined) data.weights = input.weights as Prisma.InputJsonValue;
+    if (input.venueFeatures !== undefined) {
+      data.venueFeatures = input.venueFeatures as Prisma.InputJsonValue;
+    }
     if (input.status !== undefined) data.status = input.status;
     if (input.venueCapacity !== undefined && input.venueCapacity !== current.venueCapacity) {
       data.seatingInputVersion = { increment: 1 };
@@ -136,6 +163,138 @@ export async function updateEvent(eventId: string, input: UpdateEventInput) {
       where: { id: eventId },
       data,
     });
+  });
+}
+
+export async function duplicateEvent(eventId: string, creatorId: string) {
+  const codes = (['HOST', 'STAFF'] as const).map((role) => ({
+    role,
+    code: generateJoinCode(),
+  }));
+  const expiresAt = createCodeExpiration();
+
+  return prisma.$transaction(async (tx) => {
+    const source = await tx.event.findUnique({
+      where: { id: eventId },
+      include: {
+        familyGroups: true,
+        guests: true,
+        tables: true,
+        constraints: true,
+      },
+    });
+    if (!source) throw eventNotFound();
+
+    const createdEvent = await tx.event.create({
+      data: {
+        name: `${source.name} (Copy)`,
+        coupleTitle: source.coupleTitle,
+        eventType: source.eventType,
+        startTime: source.startTime,
+        description: source.description,
+        weddingDate: source.weddingDate,
+        venueName: source.venueName,
+        venueAddress: source.venueAddress,
+        venueCapacity: source.venueCapacity,
+        ...(source.weights === null ? {} : { weights: source.weights as Prisma.InputJsonValue }),
+        ...(source.venueFeatures === null
+          ? {}
+          : { venueFeatures: source.venueFeatures as Prisma.InputJsonValue }),
+        status: EventStatus.DRAFT,
+        createdBy: creatorId,
+      },
+    });
+
+    await tx.eventMember.create({
+      data: { eventId: createdEvent.id, userId: creatorId, role: EventRole.ADMIN },
+    });
+    await tx.joinCode.createMany({
+      data: codes.map(({ role, code }) => ({
+        eventId: createdEvent.id,
+        codeHash: hashJoinCode(code),
+        role,
+        expiresAt,
+      })),
+    });
+
+    const familyIdMap = new Map<string, string>();
+    for (const fam of source.familyGroups) {
+      const createdFam = await tx.familyGroup.create({
+        data: {
+          eventId: createdEvent.id,
+          name: fam.name,
+          side: fam.side,
+          prioritizeTogether: fam.prioritizeTogether,
+          allowAdjacentSplit: fam.allowAdjacentSplit,
+          description: fam.description,
+        },
+      });
+      familyIdMap.set(fam.id, createdFam.id);
+    }
+
+    if (source.tables.length > 0) {
+      await tx.venueTable.createMany({
+        data: source.tables.map((t) => ({
+          eventId: createdEvent.id,
+          name: t.name,
+          tableNumber: t.tableNumber,
+          capacity: t.capacity,
+          zone: t.zone,
+          isAccessible: t.isAccessible,
+          accessibleSeatCapacity: t.accessibleSeatCapacity,
+          nearDraught: t.nearDraught,
+          isVipPreferred: t.isVipPreferred,
+          locked: t.locked,
+          positionX: t.positionX,
+          positionY: t.positionY,
+        })),
+      });
+    }
+
+    const guestIdMap = new Map<string, string>();
+    const year = new Date().getUTCFullYear();
+    for (const g of source.guests) {
+      const createdGuest = await tx.guest.create({
+        data: {
+          eventId: createdEvent.id,
+          familyGroupId: g.familyGroupId ? (familyIdMap.get(g.familyGroupId) ?? null) : null,
+          fullName: g.fullName,
+          invitationCode: `SS-${year}-${randomInt(100_000, 1_000_000)}`,
+          email: g.email,
+          phone: g.phone,
+          ageCategory: g.ageCategory,
+          category: g.category,
+          isElderly: g.isElderly,
+          requiresAccessibility: g.requiresAccessibility,
+          requiresDraughtFreeSeat: g.requiresDraughtFreeSeat,
+          isVip: g.isVip,
+          rsvpStatus: g.rsvpStatus,
+          notes: g.notes,
+        },
+      });
+      guestIdMap.set(g.id, createdGuest.id);
+    }
+
+    for (const c of source.constraints) {
+      const guestAId = guestIdMap.get(c.guestAId);
+      const guestBId = guestIdMap.get(c.guestBId);
+      if (!guestAId || !guestBId) continue;
+      await tx.seatingConstraint.create({
+        data: {
+          eventId: createdEvent.id,
+          guestAId,
+          guestBId,
+          constraintType: c.constraintType,
+          reason: c.reason,
+        },
+      });
+    }
+
+    return {
+      event: createdEvent,
+      role: EventRole.ADMIN,
+      joinCodes: codes.map(({ role, code }) => ({ role, code, expiresAt })),
+    };
   });
 }
 
@@ -189,12 +348,15 @@ export async function createVenueTable(eventId: string, input: VenueTableInput) 
       const table = await transaction.venueTable.create({
         data: {
           eventId,
+          ...(input.name === undefined ? {} : { name: input.name }),
           tableNumber: input.tableNumber,
           capacity: input.capacity,
           zone: input.zone,
           isAccessible: input.isAccessible,
           accessibleSeatCapacity: input.accessibleSeatCapacity,
           nearDraught: input.nearDraught,
+          isVipPreferred: input.isVipPreferred ?? false,
+          locked: input.locked ?? false,
           ...(input.positionX === undefined ? {} : { positionX: input.positionX }),
           ...(input.positionY === undefined ? {} : { positionY: input.positionY }),
         },
@@ -298,6 +460,7 @@ export async function updateVenueTable(
         }
       }
       const data: Prisma.VenueTableUpdateInput = {};
+      if (input.name !== undefined) data.name = input.name;
       if (input.tableNumber !== undefined) data.tableNumber = input.tableNumber;
       if (input.capacity !== undefined) data.capacity = input.capacity;
       if (input.zone !== undefined) data.zone = input.zone;
@@ -306,6 +469,8 @@ export async function updateVenueTable(
         data.accessibleSeatCapacity = input.accessibleSeatCapacity;
       }
       if (input.nearDraught !== undefined) data.nearDraught = input.nearDraught;
+      if (input.isVipPreferred !== undefined) data.isVipPreferred = input.isVipPreferred;
+      if (input.locked !== undefined) data.locked = input.locked;
       if (input.positionX !== undefined) data.positionX = input.positionX;
       if (input.positionY !== undefined) data.positionY = input.positionY;
       const table = await transaction.venueTable.update({ where: { id: tableId }, data });
@@ -346,7 +511,11 @@ export async function getVenueLayout(eventId: string) {
       select: { id: true, tableNumber: true, positionX: true, positionY: true },
     }),
   ]);
-  return { eventId: event.id, tables };
+  return {
+    eventId: event.id,
+    tables,
+    features: Array.isArray(event.venueFeatures) ? event.venueFeatures : [],
+  };
 }
 
 export async function updateVenueLayout(

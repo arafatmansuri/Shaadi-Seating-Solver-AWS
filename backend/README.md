@@ -1,6 +1,6 @@
 # ShaadiSync backend
 
-The backend provides the Node.js/TypeScript service foundation, PostgreSQL schema, migrations, sample data, health endpoints, and Phase 2 authentication and event onboarding APIs. Seating optimization and guest/table business APIs are not implemented here.
+The backend provides the Node.js/TypeScript Express 5 service, PostgreSQL schema, migrations, sample data, health endpoints, authentication and event onboarding APIs, venue table/layout APIs, guest/family/constraint CRUD, RSVP & check-in APIs, seating plans (approve/publish with hard-constraint gate), deterministic Node.js seating optimization solver, and privacy-safe public table finder lookup.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ pnpm db:seed
 
 Use `pnpm db:migrate:deploy` to apply committed migrations outside development. `pnpm db:validate` checks the Prisma schema, and `pnpm db:studio` opens Prisma Studio. Custom PostgreSQL checks and triggers are in the initial migration; do not generate migrations by editing deployed migration files.
 
-The seed is repeatable and inserts three sample accounts, one wedding event with one admin/host/staff member, five family groups, ten tables, and fifty guests. Seed Cognito subjects and addresses are development-only placeholders.
+The seed is repeatable and inserts three sample accounts, one wedding event with one admin/host/staff member, five family groups, 45 tables (450 seats), and 50 guests. Seed Cognito subjects and addresses are development-only placeholders.
 
 ## Development and production
 

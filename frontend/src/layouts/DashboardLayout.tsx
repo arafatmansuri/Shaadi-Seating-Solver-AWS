@@ -26,6 +26,7 @@ import { BrandLogo } from '@/components/common/BrandLogo';
 import { Button } from '@/components/ui/button';
 import { cn, getInitials } from '@/lib/utils';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useBackendSync } from '@/store/useBackendSync';
 import { useUiStore } from '@/store/useUiStore';
 import { useWeddingStore } from '@/store/useWeddingStore';
 import { formatDistanceToNow } from 'date-fns';
@@ -108,6 +109,7 @@ export function DashboardLayout() {
   const setActiveEvent = useWeddingStore((s) => s.setActiveEvent);
   const activities = useWeddingStore((s) => s.activitiesByEvent[activeEventId] ?? []);
   const pendingProposal = useWeddingStore((s) => s.pendingProposal);
+  const backendSync = useBackendSync();
 
   const [notifOpen, setNotifOpen] = React.useState(false);
   const [profileOpen, setProfileOpen] = React.useState(false);
@@ -380,6 +382,23 @@ export function DashboardLayout() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6">
+          {backendSync.isBackend && backendSync.error && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DC5555]/30 bg-[#DC5555]/5 px-4 py-2.5 text-xs text-[#DC5555]">
+              <span>Backend sync error: {backendSync.error}</span>
+              <button
+                type="button"
+                onClick={() => void backendSync.refreshActiveEvent()}
+                className="font-semibold underline"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+          {backendSync.isBackend && backendSync.isLoading && (
+            <div className="mb-4 rounded-xl border border-[#E8DFD0] bg-white px-4 py-2 text-xs text-[#737373]">
+              Syncing live event data from server...
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

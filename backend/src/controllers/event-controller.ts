@@ -8,6 +8,7 @@ import {
   createVenueTable,
   deleteEvent,
   deleteVenueTable,
+  duplicateEvent,
   generateEventJoinCode,
   getEvent,
   getEventDashboard,
@@ -31,14 +32,28 @@ const coordinateSchema = z.number().finite().min(0).max(10_000);
 const tableNumberSchema = z.number().int().positive().max(2_147_483_647);
 const tableCapacitySchema = z.number().int().positive().max(100_000);
 
+const weightsSchema = z
+  .object({
+    familyCohesion: z.number().min(0).max(100),
+    warmSeating: z.number().min(0).max(100),
+    preferredCompanions: z.number().min(0).max(100),
+    vipPreferences: z.number().min(0).max(100),
+    seatingStability: z.number().min(0).max(100),
+  })
+  .strict();
+
 const createEventSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
+    coupleTitle: z.string().trim().max(200).optional(),
+    eventType: z.string().trim().max(100).optional(),
+    startTime: z.string().trim().max(20).optional(),
     description: z.string().trim().max(2000).optional(),
     weddingDate: z.iso.datetime({ offset: true }),
     venueName: z.string().trim().min(1).max(200),
     venueAddress: z.string().trim().max(500).optional(),
     venueCapacity: z.number().int().positive().max(100_000),
+    weights: weightsSchema.optional(),
     status: z.nativeEnum(EventStatus).optional(),
   })
   .strict();
@@ -46,11 +61,16 @@ const createEventSchema = z
 const updateEventSchema = z
   .object({
     name: z.string().trim().min(1).max(200),
+    coupleTitle: z.string().trim().max(200).nullable(),
+    eventType: z.string().trim().max(100).nullable(),
+    startTime: z.string().trim().max(20).nullable(),
     description: z.string().trim().max(2000).nullable(),
     weddingDate: z.iso.datetime({ offset: true }),
     venueName: z.string().trim().min(1).max(200),
     venueAddress: z.string().trim().max(500).nullable(),
     venueCapacity: z.number().int().positive().max(100_000),
+    weights: weightsSchema,
+    venueFeatures: z.array(z.record(z.string(), z.unknown())).max(200),
     status: z.nativeEnum(EventStatus),
   })
   .partial()
@@ -59,12 +79,15 @@ const updateEventSchema = z
 
 const createVenueTableSchema = z
   .object({
+    name: z.string().trim().max(120).optional(),
     tableNumber: tableNumberSchema,
     capacity: tableCapacitySchema,
     zone: z.nativeEnum(TableZone),
     isAccessible: z.boolean().default(false),
     accessibleSeatCapacity: z.number().int().nonnegative().default(0),
     nearDraught: z.boolean().default(false),
+    isVipPreferred: z.boolean().default(false),
+    locked: z.boolean().default(false),
     positionX: coordinateSchema.optional(),
     positionY: coordinateSchema.optional(),
   })
@@ -73,12 +96,15 @@ const createVenueTableSchema = z
 
 const updateVenueTableSchema = z
   .object({
+    name: z.string().trim().max(120).nullable(),
     tableNumber: tableNumberSchema,
     capacity: tableCapacitySchema,
     zone: z.nativeEnum(TableZone),
     isAccessible: z.boolean(),
     accessibleSeatCapacity: z.number().int().nonnegative(),
     nearDraught: z.boolean(),
+    isVipPreferred: z.boolean(),
+    locked: z.boolean(),
     positionX: coordinateSchema.nullable(),
     positionY: coordinateSchema.nullable(),
   })
@@ -167,6 +193,17 @@ export const updateEventHandler: RequestHandler = async (request, response) => {
     response,
     await updateEvent(requiredEventId(request), updateEventSchema.parse(request.body)),
     'Event updated',
+  );
+};
+
+export const duplicateEventHandler: RequestHandler = async (request, response) => {
+  const userId = request.user?.id;
+  if (!userId) throw new ApiError(401, 'AUTHENTICATION_REQUIRED', 'Authentication is required');
+  sendSuccess(
+    response,
+    await duplicateEvent(requiredEventId(request), userId),
+    'Event duplicated',
+    201,
   );
 };
 

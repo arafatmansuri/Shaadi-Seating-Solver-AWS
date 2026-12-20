@@ -31,6 +31,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
 import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
+import { isBackendMode } from '@/config/env';
+import { seatingApi } from '@/services/api/awsServices';
+import { useActiveEventRole } from '@/store/useAuthStore';
+import { refreshBackendEventDetails, useBackendPlanStore } from '@/store/useBackendSync';
 import { exportSeatingPlanPdf, exportSeatingToCsv } from '@/utils/exportHelpers';
 
 export function SeatingPlannerPage() {
@@ -54,6 +58,8 @@ export function SeatingPlannerPage() {
   const redoSeating = useWeddingStore((s) => s.redoSeating);
 
   const breakdown = useCurrentEventBreakdown();
+  const role = useActiveEventRole(activeEventId);
+  const canEditSeating = !isBackendMode() || role === 'ADMIN' || role === 'HOST' || role === null;
   const activeEvent = events.find((e) => e.id === activeEventId);
 
   const [selectedTableId, setSelectedTableId] = React.useState<string | null>(
@@ -103,14 +109,38 @@ export function SeatingPlannerPage() {
   }, [selectedTable, assignments, guestsById]);
 
   const handleAssignGuest = (guestId: string, tableId: string) => {
-    const res = assignGuestToTable(guestId, tableId);
-    if (!res.ok) {
-      toast.error(res.reason ?? 'Move violates mandatory constraints.');
-    } else {
-      const g = guestsById.get(guestId);
-      const t = venue?.tables.find((tb) => tb.id === tableId);
-      toast.success(`Assigned ${g?.fullName ?? 'guest'} to ${t?.name ?? 'table'}`);
+    if (!canEditSeating) {
+      toast.error('Only ADMIN or HOST members can modify seating assignments.');
+      return;
     }
+    if (!isBackendMode()) {
+      const res = assignGuestToTable(guestId, tableId);
+      if (!res.ok) {
+        toast.error(res.reason ?? 'Move violates mandatory constraints.');
+      } else {
+        const g = guestsById.get(guestId);
+        const t = venue?.tables.find((tb) => tb.id === tableId);
+        toast.success(`Assigned ${g?.fullName ?? 'guest'} to ${t?.name ?? 'table'}`);
+      }
+      return;
+    }
+
+    const planId = useBackendPlanStore.getState().activePlanId;
+    if (!planId) {
+      toast.error('Run optimization first to create a draft seating plan.');
+      return;
+    }
+    void seatingApi
+      .assignSeat(activeEventId, planId, guestId, tableId)
+      .then(async () => {
+        await refreshBackendEventDetails(activeEventId);
+        const g = guestsById.get(guestId);
+        const t = venue?.tables.find((tb) => tb.id === tableId);
+        toast.success(`Assigned ${g?.fullName ?? 'guest'} to ${t?.name ?? 'table'}`);
+      })
+      .catch((err: unknown) =>
+        toast.error(err instanceof Error ? err.message : 'Failed to assign guest'),
+      );
   };
 
   const handleSwapAction = (targetGuestId: string) => {
@@ -123,24 +153,68 @@ export function SeatingPlannerPage() {
       setSwapSourceId(null);
       return;
     }
-    const res = swapGuests(swapSourceId, targetGuestId);
-    if (!res.ok) {
-      toast.error(res.reason ?? 'Swap rejected due to mandatory constraint.');
-    } else {
-      toast.success('Swapped guest seats successfully');
+    if (!isBackendMode()) {
+      const res = swapGuests(swapSourceId, targetGuestId);
+      if (!res.ok) {
+        toast.error(res.reason ?? 'Swap rejected due to mandatory constraint.');
+      } else {
+        toast.success('Swapped guest seats successfully');
+      }
+      setSwapSourceId(null);
+      return;
     }
+
+    const planId = useBackendPlanStore.getState().activePlanId;
+    if (!planId) {
+      toast.error('No active draft seating plan found.');
+      setSwapSourceId(null);
+      return;
+    }
+    const sourceId = swapSourceId;
     setSwapSourceId(null);
+    void seatingApi
+      .swapSeats(activeEventId, planId, sourceId, targetGuestId)
+      .then(async () => {
+        await refreshBackendEventDetails(activeEventId);
+        toast.success('Swapped guest seats successfully');
+      })
+      .catch((err: unknown) =>
+        toast.error(err instanceof Error ? err.message : 'Swap rejected'),
+      );
   };
 
   const handleLockAllAssigned = () => {
-    let lockedCount = 0;
-    for (const a of Object.values(assignments)) {
-      if (!a.locked) {
-        toggleGuestLock(a.guestId);
-        lockedCount++;
-      }
+    if (!canEditSeating) {
+      toast.error('Only ADMIN or HOST members can lock seating assignments.');
+      return;
     }
-    toast.success(`Locked ${lockedCount} seat assignment(s)`);
+    const unlocked = Object.values(assignments).filter((a) => !a.locked);
+    if (unlocked.length === 0) {
+      toast.info('All assigned guests are already locked.');
+      return;
+    }
+    if (!isBackendMode()) {
+      for (const a of unlocked) toggleGuestLock(a.guestId);
+      toast.success(`Locked ${unlocked.length} seat assignment(s)`);
+      return;
+    }
+    const planId = useBackendPlanStore.getState().activePlanId;
+    if (!planId) {
+      toast.error('No active draft seating plan found.');
+      return;
+    }
+    void Promise.all(
+      unlocked.map((a) =>
+        seatingApi.assignSeat(activeEventId, planId, a.guestId, a.tableId, true),
+      ),
+    )
+      .then(async () => {
+        await refreshBackendEventDetails(activeEventId);
+        toast.success(`Locked ${unlocked.length} seat assignment(s) on server`);
+      })
+      .catch((err: unknown) =>
+        toast.error(err instanceof Error ? err.message : 'Failed to lock assignments'),
+      );
   };
 
   const handleFitScreen = () => {
@@ -571,7 +645,31 @@ export function SeatingPlannerPage() {
                               <button
                                 type="button"
                                 title={assignment.locked ? 'Unlock seat' : 'Lock seat'}
-                                onClick={() => toggleGuestLock(guest.id)}
+                                onClick={() => {
+                                  if (!isBackendMode()) {
+                                    toggleGuestLock(guest.id);
+                                    return;
+                                  }
+                                  const planId = useBackendPlanStore.getState().activePlanId;
+                                  if (!planId) {
+                                    toast.error('No active draft seating plan found.');
+                                    return;
+                                  }
+                                  void seatingApi
+                                    .assignSeat(
+                                      activeEventId,
+                                      planId,
+                                      guest.id,
+                                      assignment.tableId,
+                                      !assignment.locked,
+                                    )
+                                    .then(() => refreshBackendEventDetails(activeEventId))
+                                    .catch((err: unknown) =>
+                                      toast.error(
+                                        err instanceof Error ? err.message : 'Lock update failed',
+                                      ),
+                                    );
+                                }}
                                 className="rounded p-1 hover:bg-white"
                               >
                                 {assignment.locked ? (
@@ -591,7 +689,28 @@ export function SeatingPlannerPage() {
                               <button
                                 type="button"
                                 title="Unassign guest"
-                                onClick={() => unassignGuest(guest.id)}
+                                onClick={() => {
+                                  if (!isBackendMode()) {
+                                    unassignGuest(guest.id);
+                                    return;
+                                  }
+                                  const planId = useBackendPlanStore.getState().activePlanId;
+                                  if (!planId) {
+                                    toast.error('No active draft seating plan found.');
+                                    return;
+                                  }
+                                  void seatingApi
+                                    .removeAssignment(activeEventId, planId, guest.id)
+                                    .then(async () => {
+                                      await refreshBackendEventDetails(activeEventId);
+                                      toast.success(`Unassigned ${guest.fullName}`);
+                                    })
+                                    .catch((err: unknown) =>
+                                      toast.error(
+                                        err instanceof Error ? err.message : 'Unassign failed',
+                                      ),
+                                    );
+                                }}
                                 className="rounded p-1 hover:bg-white"
                               >
                                 <Trash2 className="h-3.5 w-3.5 text-[#DC5555]" />

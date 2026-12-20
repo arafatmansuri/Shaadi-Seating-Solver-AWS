@@ -8,6 +8,7 @@ import {
   createVenueTableHandler,
   deleteEventHandler,
   deleteVenueTableHandler,
+  duplicateEventHandler,
   getEventDashboardHandler,
   getEventHandler,
   getVenueLayoutHandler,
@@ -53,6 +54,13 @@ export function createEventRouter(): Router {
     requireEventMembership,
     requireRole(EventRole.ADMIN),
     updateEventHandler,
+  );
+  router.post(
+    '/:eventId/duplicate',
+    authenticate,
+    requireEventMembership,
+    requireRole(EventRole.ADMIN),
+    duplicateEventHandler,
   );
   router.delete(
     '/:eventId',

@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -6,6 +7,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input, Label } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { isBackendMode } from '@/config/env';
+import { isCognitoConfigured } from '@/services/auth/cognitoClient';
 import { useAuthStore } from '@/store/useAuthStore';
 
 const signupSchema = z
@@ -16,7 +19,7 @@ const signupSchema = z
     phone: z.string().optional(),
     password: z.string().min(6, 'Password must be at least 6 characters'),
     confirmPassword: z.string(),
-    acceptTerms: z.boolean().refine((v) => v, 'You must accept the demonstration terms'),
+    acceptTerms: z.boolean().refine((v) => v, 'You must accept the terms'),
   })
   .refine((d) => d.password === d.confirmPassword, {
     path: ['confirmPassword'],
@@ -28,6 +31,13 @@ type SignupValues = z.infer<typeof signupSchema>;
 export function SignupPage() {
   const navigate = useNavigate();
   const signup = useAuthStore((s) => s.signup);
+  const confirmEmail = useAuthStore((s) => s.confirmEmail);
+  const cognitoActive = isBackendMode() && isCognitoConfigured();
+
+  const [pendingEmail, setPendingEmail] = React.useState<string | null>(null);
+  const [verificationCode, setVerificationCode] = React.useState('');
+  const [verifying, setVerifying] = React.useState(false);
+
   const {
     register,
     handleSubmit,
@@ -38,18 +48,80 @@ export function SignupPage() {
   });
 
   const onSubmit = async (values: SignupValues) => {
-    await signup(values);
-    toast.success('Simulated planner account ready');
-    navigate('/dashboard');
+    try {
+      await signup(values);
+      if (cognitoActive) {
+        setPendingEmail(values.email.trim().toLowerCase());
+        toast.success('Verification code sent to your email.');
+        return;
+      }
+      toast.success('Planner account ready');
+      navigate('/dashboard');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to create account');
+    }
   };
+
+  const handleConfirmCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingEmail || verificationCode.trim().length < 4) {
+      toast.error('Enter the verification code sent to your email.');
+      return;
+    }
+    setVerifying(true);
+    try {
+      await confirmEmail(pendingEmail, verificationCode.trim());
+      toast.success('Email verified! Please sign in.');
+      navigate('/login');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Invalid or expired verification code');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  if (pendingEmail) {
+    return (
+      <div className="rounded-[16px] border border-[#E8DFD0] bg-white p-7 shadow-card">
+        <div className="mb-5 space-y-1.5">
+          <Badge variant="muted">Email Verification</Badge>
+          <h2 className="font-display text-2xl font-bold text-[#242424]">Verify Your Email</h2>
+          <p className="text-sm text-[#737373]">
+            Enter the confirmation code sent to <strong>{pendingEmail}</strong>.
+          </p>
+        </div>
+        <form onSubmit={handleConfirmCode} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="verify-code">Verification Code</Label>
+            <Input
+              id="verify-code"
+              value={verificationCode}
+              onChange={(e) => setVerificationCode(e.target.value)}
+              placeholder="e.g. 123456"
+            />
+          </div>
+          <Button type="submit" className="w-full" disabled={verifying}>
+            {verifying ? 'Verifying...' : 'Confirm Email'}
+          </Button>
+        </form>
+        <p className="mt-4 text-center text-sm text-[#737373]">
+          <Link to="/login" className="font-medium text-[#8C6B2D] hover:underline">
+            Back to Sign In
+          </Link>
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-[16px] border border-[#E8DFD0] bg-white p-7 shadow-card">
       <div className="mb-5 space-y-1.5">
-        <Badge variant="muted">Simulated Registration</Badge>
+        <Badge variant="muted">{cognitoActive ? 'Cognito Registration' : 'Local Registration'}</Badge>
         <h2 className="font-display text-2xl font-bold text-[#242424]">Create Planner Account</h2>
         <p className="text-sm text-[#737373]">
-          Set up your local demonstration workspace. Passwords are never saved to storage.
+          {cognitoActive
+            ? 'Register with email verification powered by Amazon Cognito.'
+            : 'Set up your local workspace. Passwords are never saved to storage.'}
         </p>
       </div>
 
@@ -102,12 +174,12 @@ export function SignupPage() {
             className="mt-0.5 h-4 w-4 rounded border-[#E8DFD0] accent-[#C5A059]"
             {...register('acceptTerms')}
           />
-          <span>I understand this is a local frontend demonstration with synthetic guest data.</span>
+          <span>I understand and accept the workspace terms of use.</span>
         </label>
         {errors.acceptTerms && <p className="text-xs text-[#DC5555]">{errors.acceptTerms.message}</p>}
 
         <Button type="submit" className="w-full" disabled={isSubmitting}>
-          Create Workspace
+          {isSubmitting ? 'Creating...' : 'Create Workspace'}
         </Button>
       </form>
 

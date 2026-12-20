@@ -20,9 +20,16 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
   }
 
   if (error instanceof ZodError) {
+    const fieldMessage = error.issues
+      .slice(0, 3)
+      .map((issue) => `${issue.path.join('.') || 'body'}: ${issue.message}`)
+      .join('; ');
     const body: ErrorResponse = {
       success: false,
-      error: { code: 'VALIDATION_ERROR', message: 'Invalid input' },
+      error: {
+        code: 'VALIDATION_ERROR',
+        message: fieldMessage ? `Invalid input (${fieldMessage})` : 'Invalid input',
+      },
     };
     response.status(400).json(body);
     return;

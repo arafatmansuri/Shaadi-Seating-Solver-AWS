@@ -17,6 +17,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/input';
+import { isBackendMode } from '@/config/env';
+import { guestsApi, seatingApi } from '@/services/api/awsServices';
+import { useActiveEventRole } from '@/store/useAuthStore';
+import { refreshBackendEventDetails, useBackendPlanStore } from '@/store/useBackendSync';
 import { useWeddingStore } from '@/store/useWeddingStore';
 import { exportGuestsToCsv } from '@/utils/exportHelpers';
 import type { Guest } from '@/types';
@@ -35,6 +39,8 @@ export function RsvpPage() {
   const acceptProposal = useWeddingStore((s) => s.acceptProposal);
   const rejectProposal = useWeddingStore((s) => s.rejectProposal);
   const resetDemoData = useWeddingStore((s) => s.resetDemoData);
+  const role = useActiveEventRole(activeEventId);
+  const canEditRsvp = !isBackendMode() || role === 'ADMIN' || role === 'HOST' || role === null;
 
   const [search, setSearch] = React.useState('');
   const [statusFilter, setStatusFilter] = React.useState<'ALL' | 'Confirmed' | 'Pending' | 'Declined'>('ALL');
@@ -62,12 +68,24 @@ export function RsvpPage() {
   });
 
   const handleSimulateRsvp = () => {
-    const proposal = simulateLastMinuteRsvp();
-    if (!proposal) {
-      toast.info('No pending guests remain. Use Reset Demonstration to replay the 6-guest simulation.');
+    if (!isBackendMode()) {
+      const proposal = simulateLastMinuteRsvp();
+      if (!proposal) {
+        toast.info('No pending guests remain. Use Reset Demonstration to replay the 6-guest simulation.');
+        return;
+      }
+      toast.success('6 pending family guests confirmed! Review the reoptimization proposal below.');
       return;
     }
-    toast.success('6 pending family guests confirmed! Review the reoptimization proposal below.');
+    void seatingApi
+      .runOptimization(activeEventId, 'REOPTIMIZATION', true)
+      .then(async () => {
+        await refreshBackendEventDetails(activeEventId);
+        toast.success('Minimal-disruption reoptimization completed on server');
+      })
+      .catch((err: unknown) =>
+        toast.error(err instanceof Error ? err.message : 'Reoptimization failed'),
+      );
   };
 
   return (
@@ -89,7 +107,7 @@ export function RsvpPage() {
             <RotateCcw className="h-3.5 w-3.5" />
             Reset Demonstration
           </Button>
-          <Button onClick={handleSimulateRsvp} disabled={pending === 0}>
+          <Button onClick={handleSimulateRsvp} disabled={pending === 0 || !canEditRsvp}>
             <Sparkles className="h-4 w-4" />
             Simulate Last-Minute RSVP
           </Button>
@@ -152,8 +170,28 @@ export function RsvpPage() {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    rejectProposal();
-                    toast.info('Rejected seating proposal; guests remain unseated until assigned.');
+                    if (!isBackendMode()) {
+                      rejectProposal();
+                      toast.info('Rejected seating proposal; active seating plan unchanged.');
+                      return;
+                    }
+                    const planId = useBackendPlanStore.getState().activePlanId;
+                    const planStatus = useBackendPlanStore.getState().activePlanStatus;
+                    if (!planId || planStatus !== 'DRAFT') {
+                      rejectProposal();
+                      toast.info('Proposal dismissed.');
+                      return;
+                    }
+                    void seatingApi
+                      .archivePlan(activeEventId, planId)
+                      .then(async () => {
+                        rejectProposal();
+                        await refreshBackendEventDetails(activeEventId);
+                        toast.info('Rejected and archived draft proposal on server.');
+                      })
+                      .catch((err: unknown) =>
+                        toast.error(err instanceof Error ? err.message : 'Reject failed'),
+                      );
                   }}
                 >
                   Reject Proposal
@@ -161,8 +199,26 @@ export function RsvpPage() {
                 <Button
                   variant="success"
                   onClick={() => {
-                    acceptProposal();
-                    toast.success('Applied new seating plan to floor plan!');
+                    if (!isBackendMode()) {
+                      acceptProposal();
+                      toast.success('Applied new seating plan to floor plan!');
+                      return;
+                    }
+                    const planId = useBackendPlanStore.getState().activePlanId;
+                    if (!planId) {
+                      toast.error('No draft seating plan available to approve.');
+                      return;
+                    }
+                    void seatingApi
+                      .approvePlan(activeEventId, planId)
+                      .then(async () => {
+                        rejectProposal();
+                        await refreshBackendEventDetails(activeEventId);
+                        toast.success('Approved and applied reoptimization plan on server!');
+                      })
+                      .catch((err: unknown) =>
+                        toast.error(err instanceof Error ? err.message : 'Approval failed'),
+                      );
                   }}
                 >
                   Accept &amp; Apply Plan
@@ -251,8 +307,22 @@ export function RsvpPage() {
                       variant="outline"
                       className="h-7 px-2 text-[11px]"
                       onClick={() => {
-                        updateFamilyRsvp(fam.id, 'Confirmed');
-                        toast.success(`Confirmed all members of ${fam.name}`);
+                        if (!isBackendMode()) {
+                          updateFamilyRsvp(fam.id, 'Confirmed');
+                          toast.success(`Confirmed all members of ${fam.name}`);
+                          return;
+                        }
+                        const memberIds = members.map((m) => m.id);
+                        if (memberIds.length === 0) return;
+                        void guestsApi
+                          .bulkRsvp(activeEventId, memberIds, 'Confirmed')
+                          .then(async () => {
+                            await refreshBackendEventDetails(activeEventId);
+                            toast.success(`Confirmed all members of ${fam.name}`);
+                          })
+                          .catch((err: unknown) =>
+                            toast.error(err instanceof Error ? err.message : 'RSVP update failed'),
+                          );
                       }}
                     >
                       Confirm
@@ -262,8 +332,22 @@ export function RsvpPage() {
                       variant="ghost"
                       className="h-7 px-2 text-[11px] text-[#DC5555]"
                       onClick={() => {
-                        updateFamilyRsvp(fam.id, 'Declined');
-                        toast.info(`Marked ${fam.name} as Declined`);
+                        if (!isBackendMode()) {
+                          updateFamilyRsvp(fam.id, 'Declined');
+                          toast.info(`Marked ${fam.name} as Declined`);
+                          return;
+                        }
+                        const memberIds = members.map((m) => m.id);
+                        if (memberIds.length === 0) return;
+                        void guestsApi
+                          .bulkRsvp(activeEventId, memberIds, 'Declined')
+                          .then(async () => {
+                            await refreshBackendEventDetails(activeEventId);
+                            toast.info(`Marked ${fam.name} as Declined`);
+                          })
+                          .catch((err: unknown) =>
+                            toast.error(err instanceof Error ? err.message : 'RSVP update failed'),
+                          );
                       }}
                     >
                       Decline
@@ -336,7 +420,18 @@ export function RsvpPage() {
                       variant="ghost"
                       className="h-7 px-2"
                       aria-label={`Confirm ${g.fullName}`}
-                      onClick={() => updateGuest(g.id, { rsvpStatus: 'Confirmed' })}
+                      onClick={() => {
+                        if (!isBackendMode()) {
+                          updateGuest(g.id, { rsvpStatus: 'Confirmed' });
+                          return;
+                        }
+                        void guestsApi
+                          .update(activeEventId, g.id, { rsvpStatus: 'Confirmed' })
+                          .then(() => refreshBackendEventDetails(activeEventId))
+                          .catch((err: unknown) =>
+                            toast.error(err instanceof Error ? err.message : 'RSVP update failed'),
+                          );
+                      }}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5 text-[#16835D]" />
                     </Button>

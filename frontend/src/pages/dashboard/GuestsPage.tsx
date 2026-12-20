@@ -26,6 +26,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input, Label, Select, Textarea } from '@/components/ui/input';
+import { isBackendMode } from '@/config/env';
+import { familiesApi, guestsApi } from '@/services/api/awsServices';
+import { useActiveEventRole } from '@/store/useAuthStore';
+import { refreshBackendEventDetails } from '@/store/useBackendSync';
 import { useUiStore } from '@/store/useUiStore';
 import { useWeddingStore } from '@/store/useWeddingStore';
 import type { AgeCategory, Guest, GuestCategory, RsvpStatus } from '@/types';
@@ -75,6 +79,8 @@ export function GuestsPage() {
   const addFamily = useWeddingStore((s) => s.addFamily);
 
   const globalSearch = useUiStore((s) => s.globalSearch);
+  const role = useActiveEventRole(activeEventId);
+  const canEditGuests = !isBackendMode() || role === 'ADMIN' || role === 'HOST' || role === null;
   const [search, setSearch] = React.useState(globalSearch);
   React.useEffect(() => {
     if (globalSearch) setSearch(globalSearch);
@@ -196,56 +202,109 @@ export function GuestsPage() {
     setFormOpen(true);
   };
 
-  const onSubmit = (values: GuestFormValues) => {
-    let matchedFamily = families.find(
-      (f) => f.name.toLowerCase() === values.familyName.trim().toLowerCase(),
-    );
-    if (!matchedFamily) {
-      matchedFamily = addFamily({
-        name: values.familyName.trim(),
-        side:
-          values.category === 'Groom Family'
-            ? 'Groom'
-            : values.category === 'Bride Family'
-              ? 'Bride'
-              : 'Mutual',
-        prioritizeTogether: true,
-        allowAdjacentSplit: true,
-      });
+  const onSubmit = async (values: GuestFormValues) => {
+    const familySide =
+      values.category === 'Groom Family'
+        ? 'Groom'
+        : values.category === 'Bride Family'
+          ? 'Bride'
+          : 'Mutual';
+
+    if (!isBackendMode()) {
+      let matchedFamily = families.find(
+        (f) => f.name.toLowerCase() === values.familyName.trim().toLowerCase(),
+      );
+      if (!matchedFamily) {
+        matchedFamily = addFamily({
+          name: values.familyName.trim(),
+          side: familySide,
+          prioritizeTogether: true,
+          allowAdjacentSplit: true,
+        });
+      }
+
+      if (editingGuest) {
+        updateGuest(editingGuest.id, {
+          ...values,
+          familyId: matchedFamily.id,
+          familyName: matchedFamily.name,
+          email: values.email || undefined,
+        });
+        toast.success(`Updated guest "${values.fullName}"`);
+      } else {
+        const res = addGuest({
+          fullName: values.fullName.trim(),
+          familyId: matchedFamily.id,
+          familyName: matchedFamily.name,
+          ageCategory: values.ageCategory as AgeCategory,
+          category: values.category as GuestCategory,
+          email: values.email || undefined,
+          phone: values.phone || undefined,
+          rsvpStatus: values.rsvpStatus as RsvpStatus,
+          wheelchairRequired: values.wheelchairRequired,
+          warmSeatingPreferred: values.warmSeatingPreferred,
+          isVip: values.isVip,
+          preferredCompanions: [],
+          avoidGuestIds: [],
+          specialNotes: values.specialNotes,
+        });
+        if (!res.ok) {
+          toast.error(res.error ?? 'Could not add guest');
+          return;
+        }
+        toast.success(`Added guest "${values.fullName}"`);
+      }
+      setFormOpen(false);
+      return;
     }
 
-    if (editingGuest) {
-      updateGuest(editingGuest.id, {
-        ...values,
-        familyId: matchedFamily.id,
-        familyName: matchedFamily.name,
-        email: values.email || undefined,
-      });
-      toast.success(`Updated guest "${values.fullName}"`);
-    } else {
-      const res = addGuest({
-        fullName: values.fullName.trim(),
-        familyId: matchedFamily.id,
-        familyName: matchedFamily.name,
-        ageCategory: values.ageCategory as AgeCategory,
-        category: values.category as GuestCategory,
-        email: values.email || undefined,
-        phone: values.phone || undefined,
-        rsvpStatus: values.rsvpStatus as RsvpStatus,
-        wheelchairRequired: values.wheelchairRequired,
-        warmSeatingPreferred: values.warmSeatingPreferred,
-        isVip: values.isVip,
-        preferredCompanions: [],
-        avoidGuestIds: [],
-        specialNotes: values.specialNotes,
-      });
-      if (!res.ok) {
-        toast.error(res.error ?? 'Could not add guest');
-        return;
+    try {
+      let matchedFamily = families.find(
+        (f) => f.name.toLowerCase() === values.familyName.trim().toLowerCase(),
+      );
+      if (!matchedFamily) {
+        matchedFamily = await familiesApi.create(activeEventId, {
+          name: values.familyName.trim(),
+          side: familySide,
+          prioritizeTogether: true,
+          allowAdjacentSplit: true,
+        });
       }
-      toast.success(`Added guest "${values.fullName}"`);
+
+      if (editingGuest) {
+        await guestsApi.update(activeEventId, editingGuest.id, {
+          ...values,
+          familyId: matchedFamily.id,
+          familyName: matchedFamily.name,
+          email: values.email || undefined,
+        });
+        toast.success(`Updated guest "${values.fullName}"`);
+      } else {
+        await guestsApi.create(activeEventId, {
+          fullName: values.fullName.trim(),
+          familyId: matchedFamily.id,
+          familyName: matchedFamily.name,
+          invitationCode: '',
+          ageCategory: values.ageCategory as AgeCategory,
+          category: values.category as GuestCategory,
+          email: values.email || undefined,
+          phone: values.phone || undefined,
+          rsvpStatus: values.rsvpStatus as RsvpStatus,
+          wheelchairRequired: values.wheelchairRequired,
+          warmSeatingPreferred: values.warmSeatingPreferred,
+          isVip: values.isVip,
+          preferredCompanions: [],
+          avoidGuestIds: [],
+          specialNotes: values.specialNotes,
+          checkedIn: false,
+        });
+        toast.success(`Added guest "${values.fullName}"`);
+      }
+      await refreshBackendEventDetails(activeEventId);
+      setFormOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save guest');
     }
-    setFormOpen(false);
   };
 
   const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -260,8 +319,20 @@ export function GuestsPage() {
         setImportErrors(result.errors);
       }
       if (result.validGuests.length > 0) {
-        importGuestsBulk(result.validGuests);
-        toast.success(`Imported ${result.validGuests.length} guest(s) from CSV`);
+        if (!isBackendMode()) {
+          importGuestsBulk(result.validGuests);
+          toast.success(`Imported ${result.validGuests.length} guest(s) from CSV`);
+        } else {
+          void guestsApi
+            .importBulk(activeEventId, result.validGuests)
+            .then(async (res) => {
+              await refreshBackendEventDetails(activeEventId);
+              toast.success(`Imported ${res.importedCount} guest(s) to server`);
+            })
+            .catch((err: unknown) =>
+              toast.error(err instanceof Error ? err.message : 'CSV import failed'),
+            );
+        }
       } else if (result.errors.length > 0) {
         toast.error('CSV import failed validation. Inspect row errors.');
       }
@@ -311,10 +382,12 @@ export function GuestsPage() {
             <Download className="h-3.5 w-3.5" />
             Export CSV
           </Button>
-          <Button size="sm" onClick={openAddGuest}>
-            <Plus className="h-3.5 w-3.5" />
-            Add Guest
-          </Button>
+          {canEditGuests && (
+            <Button size="sm" onClick={openAddGuest}>
+              <Plus className="h-3.5 w-3.5" />
+              Add Guest
+            </Button>
+          )}
         </div>
       </div>
 
@@ -397,7 +470,7 @@ export function GuestsPage() {
             </Select>
           </div>
 
-          {selectedIds.size > 0 && (
+          {canEditGuests && selectedIds.size > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-[#8C6B2D]">
                 {selectedIds.size} selected
@@ -406,9 +479,23 @@ export function GuestsPage() {
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  bulkUpdateRsvp(Array.from(selectedIds), 'Confirmed');
-                  setSelectedIds(new Set());
-                  toast.success('Updated selected guests to Confirmed');
+                  const ids = Array.from(selectedIds);
+                  if (!isBackendMode()) {
+                    bulkUpdateRsvp(ids, 'Confirmed');
+                    setSelectedIds(new Set());
+                    toast.success('Updated selected guests to Confirmed');
+                    return;
+                  }
+                  void guestsApi
+                    .bulkRsvp(activeEventId, ids, 'Confirmed')
+                    .then(async (res) => {
+                      await refreshBackendEventDetails(activeEventId);
+                      setSelectedIds(new Set());
+                      toast.success(`Updated ${res.updatedCount} guest(s) to Confirmed`);
+                    })
+                    .catch((err: unknown) =>
+                      toast.error(err instanceof Error ? err.message : 'Bulk RSVP failed'),
+                    );
                 }}
               >
                 Mark Confirmed
@@ -417,9 +504,23 @@ export function GuestsPage() {
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  bulkUpdateRsvp(Array.from(selectedIds), 'Declined');
-                  setSelectedIds(new Set());
-                  toast.success('Updated selected guests to Declined');
+                  const ids = Array.from(selectedIds);
+                  if (!isBackendMode()) {
+                    bulkUpdateRsvp(ids, 'Declined');
+                    setSelectedIds(new Set());
+                    toast.success('Updated selected guests to Declined');
+                    return;
+                  }
+                  void guestsApi
+                    .bulkRsvp(activeEventId, ids, 'Declined')
+                    .then(async (res) => {
+                      await refreshBackendEventDetails(activeEventId);
+                      setSelectedIds(new Set());
+                      toast.success(`Updated ${res.updatedCount} guest(s) to Declined`);
+                    })
+                    .catch((err: unknown) =>
+                      toast.error(err instanceof Error ? err.message : 'Bulk RSVP failed'),
+                    );
                 }}
               >
                 Mark Declined
@@ -766,10 +867,21 @@ export function GuestsPage() {
         confirmLabel="Delete"
         destructive
         onConfirm={() => {
-          if (deleteTarget) {
+          if (!deleteTarget) return;
+          if (!isBackendMode()) {
             deleteGuest(deleteTarget.id);
             toast.success(`Removed "${deleteTarget.fullName}"`);
+            return;
           }
+          void guestsApi
+            .remove(activeEventId, deleteTarget.id)
+            .then(async () => {
+              await refreshBackendEventDetails(activeEventId);
+              toast.success(`Removed "${deleteTarget.fullName}"`);
+            })
+            .catch((err: unknown) =>
+              toast.error(err instanceof Error ? err.message : 'Failed to delete guest'),
+            );
         }}
       />
 
@@ -781,9 +893,23 @@ export function GuestsPage() {
         confirmLabel="Delete Selected"
         destructive
         onConfirm={() => {
-          bulkDeleteGuests(Array.from(selectedIds));
-          setSelectedIds(new Set());
-          toast.success('Deleted selected guests');
+          const ids = Array.from(selectedIds);
+          if (!isBackendMode()) {
+            bulkDeleteGuests(ids);
+            setSelectedIds(new Set());
+            toast.success('Deleted selected guests');
+            return;
+          }
+          void guestsApi
+            .bulkDelete(activeEventId, ids)
+            .then(async (res) => {
+              await refreshBackendEventDetails(activeEventId);
+              setSelectedIds(new Set());
+              toast.success(`Deleted ${res.deletedCount} guest(s)`);
+            })
+            .catch((err: unknown) =>
+              toast.error(err instanceof Error ? err.message : 'Bulk delete failed'),
+            );
         }}
       />
     </div>

@@ -7,6 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input, Label, Select } from '@/components/ui/input';
 import { Switch } from '@/components/ui/primitives';
+import { isBackendMode } from '@/config/env';
+import { familiesApi, guestsApi } from '@/services/api/awsServices';
+import { useActiveEventRole } from '@/store/useAuthStore';
+import { refreshBackendEventDetails } from '@/store/useBackendSync';
 import { useWeddingStore } from '@/store/useWeddingStore';
 import type { FamilyGroup } from '@/types';
 
@@ -19,6 +23,8 @@ export function FamiliesPage() {
   const addFamily = useWeddingStore((s) => s.addFamily);
   const updateFamily = useWeddingStore((s) => s.updateFamily);
   const moveGuestToFamily = useWeddingStore((s) => s.moveGuestToFamily);
+  const role = useActiveEventRole(activeEventId);
+  const canManageFamilies = !isBackendMode() || role === 'ADMIN' || role === 'HOST' || role === null;
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [newName, setNewName] = React.useState('');
@@ -34,18 +40,36 @@ export function FamiliesPage() {
     [venue],
   );
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    addFamily({
-      name: newName.trim(),
-      side: newSide,
-      prioritizeTogether: true,
-      allowAdjacentSplit: true,
-    });
-    toast.success(`Created "${newName.trim()}"`);
-    setNewName('');
-    setCreateOpen(false);
+    if (!isBackendMode()) {
+      addFamily({
+        name: newName.trim(),
+        side: newSide,
+        prioritizeTogether: true,
+        allowAdjacentSplit: true,
+      });
+      toast.success(`Created "${newName.trim()}"`);
+      setNewName('');
+      setCreateOpen(false);
+      return;
+    }
+
+    try {
+      await familiesApi.create(activeEventId, {
+        name: newName.trim(),
+        side: newSide,
+        prioritizeTogether: true,
+        allowAdjacentSplit: true,
+      });
+      await refreshBackendEventDetails(activeEventId);
+      toast.success(`Created "${newName.trim()}"`);
+      setNewName('');
+      setCreateOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create family group');
+    }
   };
 
   return (
@@ -57,10 +81,12 @@ export function FamiliesPage() {
             Coordinate family cohesion, detect oversized groups, and move members between families.
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="h-4 w-4" />
-          New Family Group
-        </Button>
+        {canManageFamilies && (
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="h-4 w-4" />
+            New Family Group
+          </Button>
+        )}
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -136,9 +162,18 @@ export function FamiliesPage() {
                     <Switch
                       checked={fam.prioritizeTogether}
                       aria-label={`Prioritize together for ${fam.name}`}
-                      onCheckedChange={(checked) =>
-                        updateFamily(fam.id, { prioritizeTogether: checked })
-                      }
+                      onCheckedChange={(checked) => {
+                        if (!isBackendMode()) {
+                          updateFamily(fam.id, { prioritizeTogether: checked });
+                          return;
+                        }
+                        void familiesApi
+                          .update(activeEventId, fam.id, { prioritizeTogether: checked })
+                          .then(() => refreshBackendEventDetails(activeEventId))
+                          .catch((err: unknown) =>
+                            toast.error(err instanceof Error ? err.message : 'Update failed'),
+                          );
+                      }}
                     />
                   </div>
                   <div className="flex items-center justify-between">
@@ -146,9 +181,18 @@ export function FamiliesPage() {
                     <Switch
                       checked={fam.allowAdjacentSplit}
                       aria-label={`Allow adjacent split for ${fam.name}`}
-                      onCheckedChange={(checked) =>
-                        updateFamily(fam.id, { allowAdjacentSplit: checked })
-                      }
+                      onCheckedChange={(checked) => {
+                        if (!isBackendMode()) {
+                          updateFamily(fam.id, { allowAdjacentSplit: checked });
+                          return;
+                        }
+                        void familiesApi
+                          .update(activeEventId, fam.id, { allowAdjacentSplit: checked })
+                          .then(() => refreshBackendEventDetails(activeEventId))
+                          .catch((err: unknown) =>
+                            toast.error(err instanceof Error ? err.message : 'Update failed'),
+                          );
+                      }}
                     />
                   </div>
                 </div>
@@ -235,8 +279,21 @@ export function FamiliesPage() {
                       aria-label={`Move ${m.fullName} to family`}
                       value={m.familyId}
                       onChange={(e) => {
-                        moveGuestToFamily(m.id, e.target.value);
-                        toast.success(`Moved ${m.fullName} to selected family`);
+                        const targetFamilyId = e.target.value;
+                        if (!isBackendMode()) {
+                          moveGuestToFamily(m.id, targetFamilyId);
+                          toast.success(`Moved ${m.fullName} to selected family`);
+                          return;
+                        }
+                        void guestsApi
+                          .update(activeEventId, m.id, { familyId: targetFamilyId })
+                          .then(async () => {
+                            await refreshBackendEventDetails(activeEventId);
+                            toast.success(`Moved ${m.fullName} to selected family`);
+                          })
+                          .catch((err: unknown) =>
+                            toast.error(err instanceof Error ? err.message : 'Move failed'),
+                          );
                       }}
                       className="h-8 w-40 text-xs"
                     >

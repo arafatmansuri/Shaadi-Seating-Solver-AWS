@@ -6,6 +6,10 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label, Select } from '@/components/ui/input';
 import { Progress } from '@/components/ui/primitives';
+import { isBackendMode } from '@/config/env';
+import { constraintsApi, eventsApi, seatingApi } from '@/services/api/awsServices';
+import { useActiveEventRole } from '@/store/useAuthStore';
+import { refreshBackendEventDetails } from '@/store/useBackendSync';
 import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
 
 export function ConstraintsPage() {
@@ -18,6 +22,8 @@ export function ConstraintsPage() {
   const updateWeights = useWeddingStore((s) => s.updateWeights);
   const runOptimization = useWeddingStore((s) => s.runOptimization);
   const breakdown = useCurrentEventBreakdown();
+  const role = useActiveEventRole(activeEventId);
+  const canManageConstraints = !isBackendMode() || role === 'ADMIN' || role === 'HOST' || role === null;
 
   const [guestAId, setGuestAId] = React.useState(guests[0]?.id ?? '');
   const [guestBId, setGuestBId] = React.useState(guests[15]?.id ?? '');
@@ -25,15 +31,27 @@ export function ConstraintsPage() {
 
   const guestsById = React.useMemo(() => new Map(guests.map((g) => [g.id, g])), [guests]);
 
-  const handleAddConflict = (e: React.FormEvent) => {
+  const handleAddConflict = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = addConflict(guestAId, guestBId, reason);
-    if (!res.ok) {
-      toast.error(res.error);
+    if (!isBackendMode()) {
+      const res = addConflict(guestAId, guestBId, reason);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setReason('');
+      toast.success('Mandatory separation conflict registered');
       return;
     }
-    setReason('');
-    toast.success('Mandatory separation conflict registered');
+
+    try {
+      await constraintsApi.createSeparate(activeEventId, guestAId, guestBId, reason);
+      await refreshBackendEventDetails(activeEventId);
+      setReason('');
+      toast.success('Mandatory separation conflict saved to server');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to create conflict rule');
+    }
   };
 
   const hardRules = [
@@ -93,9 +111,23 @@ export function ConstraintsPage() {
           </p>
         </div>
         <Button
+          disabled={!canManageConstraints}
           onClick={() => {
-            const run = runOptimization('manual');
-            toast.success(`Re-evaluated seating plan (${run.breakdown.overallScore}% soft score)`);
+            if (!isBackendMode()) {
+              const run = runOptimization('manual');
+              toast.success(`Re-evaluated seating plan (${run.breakdown.overallScore}% soft score)`);
+              return;
+            }
+            void eventsApi
+              .updateWeights(activeEventId, weights)
+              .then(() => seatingApi.runOptimization(activeEventId, 'INITIAL', false))
+              .then(async () => {
+                await refreshBackendEventDetails(activeEventId);
+                toast.success('Saved weights and re-optimized seating plan on server');
+              })
+              .catch((err: unknown) =>
+                toast.error(err instanceof Error ? err.message : 'Optimization failed'),
+              );
           }}
         >
           Apply &amp; Re-Optimize
@@ -298,8 +330,20 @@ export function ConstraintsPage() {
                       variant="ghost"
                       aria-label="Delete conflict"
                       onClick={() => {
-                        deleteConflict(c.id);
-                        toast.success('Removed conflict rule');
+                        if (!isBackendMode()) {
+                          deleteConflict(c.id);
+                          toast.success('Removed conflict rule');
+                          return;
+                        }
+                        void constraintsApi
+                          .remove(activeEventId, c.id)
+                          .then(async () => {
+                            await refreshBackendEventDetails(activeEventId);
+                            toast.success('Removed conflict rule from server');
+                          })
+                          .catch((err: unknown) =>
+                            toast.error(err instanceof Error ? err.message : 'Delete failed'),
+                          );
                       }}
                     >
                       <Trash2 className="h-3.5 w-3.5 text-[#DC5555]" />

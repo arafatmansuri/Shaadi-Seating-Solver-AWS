@@ -4,6 +4,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
+import { isBackendMode } from '@/config/env';
+import { publicApi, type PublicLookupResult } from '@/services/api/awsServices';
 import { useWeddingStore } from '@/store/useWeddingStore';
 
 export function TableFinderPage() {
@@ -13,10 +15,30 @@ export function TableFinderPage() {
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
   const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
 
-  const [codeInput, setCodeInput] = React.useState('SS-2026-0001');
-  const [searchedCode, setSearchedCode] = React.useState('SS-2026-0001');
+  const backendMode = isBackendMode();
+  const [codeInput, setCodeInput] = React.useState(backendMode ? '' : 'SS-2026-0001');
+  const [searchedCode, setSearchedCode] = React.useState(backendMode ? '' : 'SS-2026-0001');
+  const [remoteResult, setRemoteResult] = React.useState<PublicLookupResult | null>(null);
+  const [remoteError, setRemoteError] = React.useState<string | null>(null);
+  const [searching, setSearching] = React.useState(false);
 
   const activeEvent = events.find((e) => e.id === activeEventId);
+
+  const handleBackendLookup = async (code: string) => {
+    const clean = code.trim();
+    if (!clean || !activeEventId) return;
+    setSearching(true);
+    setRemoteError(null);
+    setRemoteResult(null);
+    try {
+      const result = await publicApi.lookupSeat(activeEventId, clean);
+      setRemoteResult(result);
+    } catch (err) {
+      setRemoteError(err instanceof Error ? err.message : 'Lookup failed.');
+    } finally {
+      setSearching(false);
+    }
+  };
 
   const matchedGuest = React.useMemo(() => {
     const clean = searchedCode.trim().toUpperCase();
@@ -93,6 +115,9 @@ export function TableFinderPage() {
             onSubmit={(e) => {
               e.preventDefault();
               setSearchedCode(codeInput);
+              if (backendMode) {
+                void handleBackendLookup(codeInput);
+              }
             }}
             className="flex gap-2"
           >
@@ -107,13 +132,61 @@ export function TableFinderPage() {
                 placeholder="e.g. SS-2026-0001"
               />
             </div>
-            <Button type="submit">
+            <Button type="submit" disabled={searching}>
               <Search className="h-4 w-4" />
-              Find
+              {searching ? 'Finding...' : 'Find'}
             </Button>
           </form>
 
-          {matchedGuest ? (
+          {backendMode && remoteError && (
+            <div className="mt-6 rounded-xl border border-[#DC5555]/30 bg-[#DC5555]/5 p-4 text-center text-sm text-[#DC5555]">
+              {remoteError}
+            </div>
+          )}
+
+          {backendMode && remoteResult && (
+            <div className="mt-6 space-y-4 rounded-[14px] border border-[#C5A059]/40 bg-[#FAF8F3] p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#8C6B2D]">
+                    Welcome Guest
+                  </p>
+                  <h2 className="mt-0.5 font-display text-2xl font-bold text-[#242424]">
+                    {remoteResult.guestName}
+                  </h2>
+                  {remoteResult.familyName && (
+                    <p className="text-xs text-[#737373]">{remoteResult.familyName}</p>
+                  )}
+                </div>
+                <Badge variant={remoteResult.rsvpStatus === 'CONFIRMED' ? 'success' : 'warning'}>
+                  {remoteResult.rsvpStatus}
+                </Badge>
+              </div>
+              {remoteResult.seat ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-xl border border-[#E8DFD0] bg-white p-3.5 text-center">
+                    <p className="text-xs text-[#737373]">Assigned Table</p>
+                    <p className="mt-1 font-heading text-2xl font-bold text-[#242424]">
+                      {remoteResult.seat.tableName}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-[#E8DFD0] bg-white p-3.5 text-center">
+                    <p className="text-xs text-[#737373]">Seat Number</p>
+                    <p className="mt-1 font-heading text-2xl font-bold text-[#C5A059] tabular-nums">
+                      Seat #{remoteResult.seat.seatNumber}
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-[#E8DFD0] bg-white p-4 text-sm text-[#737373]">
+                  <MapPin className="mb-1 inline h-4 w-4 text-[#D97706]" /> Your seating plan has
+                  not been published yet. Please check back later.
+                </div>
+              )}
+            </div>
+          )}
+
+          {!backendMode && (matchedGuest ? (
             <div className="mt-6 space-y-4 rounded-[14px] border border-[#C5A059]/40 bg-[#FAF8F3] p-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -175,7 +248,7 @@ export function TableFinderPage() {
               No invitation matched code <strong>{searchedCode}</strong>. Check your synthetic code
               (range <code>SS-2026-0001</code> to <code>SS-2026-0400</code>).
             </div>
-          )}
+          ))}
         </CardContent>
       </Card>
     </div>

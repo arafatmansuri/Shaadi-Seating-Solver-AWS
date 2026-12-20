@@ -34,9 +34,13 @@ export function LoginPage() {
   });
 
   const onSubmit = async (values: LoginValues) => {
-    await login(values.email, values.password);
-    toast.success('Signed in to simulated ShaadiSync workspace');
-    navigate('/dashboard');
+    try {
+      await login(values.email, values.password);
+      toast.success('Signed in to ShaadiSync workspace');
+      navigate('/dashboard');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Unable to sign in');
+    }
   };
 
   const handleDemoLogin = () => {
