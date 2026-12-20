@@ -16,13 +16,13 @@ import { Progress } from '@/components/ui/primitives';
 import { isBackendMode } from '@/config/env';
 import { guestsApi } from '@/services/api/awsServices';
 import { refreshBackendEventDetails } from '@/store/useBackendSync';
-import { useWeddingStore } from '@/store/useWeddingStore';
+import { EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 
 export function CheckInPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
   const toggleCheckIn = useWeddingStore((s) => s.toggleCheckIn);
 
   const [search, setSearch] = React.useState('');

@@ -1,5 +1,6 @@
 CREATE TYPE "EventStatus_new" AS ENUM ('DRAFT', 'ACTIVE', 'COMPLETED', 'ARCHIVED');
 
+ALTER TABLE "events" ALTER COLUMN "status" DROP DEFAULT;
 ALTER TABLE "events"
     ALTER COLUMN "status" TYPE "EventStatus_new"
     USING (
@@ -11,3 +12,4 @@ ALTER TABLE "events"
 
 DROP TYPE "EventStatus";
 ALTER TYPE "EventStatus_new" RENAME TO "EventStatus";
+ALTER TABLE "events" ALTER COLUMN "status" SET DEFAULT 'DRAFT';

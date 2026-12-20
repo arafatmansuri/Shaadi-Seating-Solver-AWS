@@ -29,17 +29,17 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
+import { useCurrentEventBreakdown, EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 import { formatDistanceToNow } from 'date-fns';
 
 export function OverviewPage() {
   const navigate = useNavigate();
   const activeEventId = useWeddingStore((s) => s.activeEventId);
   const events = useWeddingStore((s) => s.events);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
-  const activities = useWeddingStore((s) => s.activitiesByEvent[activeEventId] ?? []);
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
+  const activities = useWeddingStore((s) => s.activitiesByEvent[activeEventId] ?? EMPTY_LIST);
   const runOptimization = useWeddingStore((s) => s.runOptimization);
   const breakdown = useCurrentEventBreakdown();
 

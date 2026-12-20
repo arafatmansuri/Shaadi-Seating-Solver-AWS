@@ -11,15 +11,15 @@ import { isBackendMode } from '@/config/env';
 import { familiesApi, guestsApi } from '@/services/api/awsServices';
 import { useActiveEventRole } from '@/store/useAuthStore';
 import { refreshBackendEventDetails } from '@/store/useBackendSync';
-import { useWeddingStore } from '@/store/useWeddingStore';
+import { EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 import type { FamilyGroup } from '@/types';
 
 export function FamiliesPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
-  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? []);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
+  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? EMPTY_LIST);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
   const addFamily = useWeddingStore((s) => s.addFamily);
   const updateFamily = useWeddingStore((s) => s.updateFamily);
   const moveGuestToFamily = useWeddingStore((s) => s.moveGuestToFamily);

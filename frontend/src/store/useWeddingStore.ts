@@ -1270,15 +1270,21 @@ export const useWeddingStore = create<WeddingStore>((set, get) => {
   };
 });
 
+// Zustand snapshots must retain their identity while event data is missing.
+export const EMPTY_LIST: never[] = [];
+export const EMPTY_ASSIGNMENTS: Record<string, never> = {};
+Object.freeze(EMPTY_LIST);
+Object.freeze(EMPTY_ASSIGNMENTS);
+
 export function useCurrentEventBreakdown() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
-  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
+  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const conflicts = useWeddingStore((s) => s.conflictsByEvent[activeEventId] ?? []);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
+  const conflicts = useWeddingStore((s) => s.conflictsByEvent[activeEventId] ?? EMPTY_LIST);
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
   const weights = useWeddingStore((s) => s.settings.weights);
-  const history = useWeddingStore((s) => s.optimizationHistoryByEvent[activeEventId] ?? []);
+  const history = useWeddingStore((s) => s.optimizationHistoryByEvent[activeEventId] ?? EMPTY_LIST);
 
   if (!venue) {
     return null;

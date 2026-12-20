@@ -30,7 +30,7 @@ import { VenueCanvas } from '@/components/seating/VenueCanvas';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input, Select } from '@/components/ui/input';
-import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
+import { useCurrentEventBreakdown, EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 import { isBackendMode } from '@/config/env';
 import { seatingApi } from '@/services/api/awsServices';
 import { useActiveEventRole } from '@/store/useAuthStore';
@@ -40,12 +40,12 @@ import { exportSeatingPlanPdf, exportSeatingToCsv } from '@/utils/exportHelpers'
 export function SeatingPlannerPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
   const events = useWeddingStore((s) => s.events);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
-  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
+  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
-  const undoStack = useWeddingStore((s) => s.undoStack[activeEventId] ?? []);
-  const redoStack = useWeddingStore((s) => s.redoStack[activeEventId] ?? []);
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
+  const undoStack = useWeddingStore((s) => s.undoStack[activeEventId] ?? EMPTY_LIST);
+  const redoStack = useWeddingStore((s) => s.redoStack[activeEventId] ?? EMPTY_LIST);
 
   const runOptimization = useWeddingStore((s) => s.runOptimization);
   const assignGuestToTable = useWeddingStore((s) => s.assignGuestToTable);

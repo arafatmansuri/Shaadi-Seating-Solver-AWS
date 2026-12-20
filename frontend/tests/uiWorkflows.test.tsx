@@ -13,6 +13,17 @@ describe('Protected routes, navigation, and end-to-end UI workflows', () => {
     useWeddingStore.getState().resetDemoData();
   });
 
+  it('renders the dashboard when the account has no events', () => {
+    useAuthStore.getState().loginAsDemo();
+    useWeddingStore.setState({ events: [], activeEventId: '' });
+    render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <AppRoutes />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('Total Invited Guests')).toBeInTheDocument();
+  });
+
   it('redirects unauthenticated users away from /dashboard to /login', () => {
     render(
       <MemoryRouter initialEntries={['/dashboard']}>

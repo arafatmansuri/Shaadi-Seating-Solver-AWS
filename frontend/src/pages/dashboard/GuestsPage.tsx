@@ -31,7 +31,7 @@ import { familiesApi, guestsApi } from '@/services/api/awsServices';
 import { useActiveEventRole } from '@/store/useAuthStore';
 import { refreshBackendEventDetails } from '@/store/useBackendSync';
 import { useUiStore } from '@/store/useUiStore';
-import { useWeddingStore } from '@/store/useWeddingStore';
+import { EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 import type { AgeCategory, Guest, GuestCategory, RsvpStatus } from '@/types';
 import {
   downloadCsvTemplate,
@@ -66,10 +66,10 @@ const PAGE_SIZE = 15;
 
 export function GuestsPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
-  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
+  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
   const addGuest = useWeddingStore((s) => s.addGuest);
   const updateGuest = useWeddingStore((s) => s.updateGuest);
   const deleteGuest = useWeddingStore((s) => s.deleteGuest);

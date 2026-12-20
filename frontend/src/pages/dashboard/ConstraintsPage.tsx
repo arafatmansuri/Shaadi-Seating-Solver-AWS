@@ -10,12 +10,12 @@ import { isBackendMode } from '@/config/env';
 import { constraintsApi, eventsApi, seatingApi } from '@/services/api/awsServices';
 import { useActiveEventRole } from '@/store/useAuthStore';
 import { refreshBackendEventDetails } from '@/store/useBackendSync';
-import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
+import { useCurrentEventBreakdown, EMPTY_LIST, useWeddingStore } from '@/store/useWeddingStore';
 
 export function ConstraintsPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
-  const conflicts = useWeddingStore((s) => s.conflictsByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
+  const conflicts = useWeddingStore((s) => s.conflictsByEvent[activeEventId] ?? EMPTY_LIST);
   const weights = useWeddingStore((s) => s.settings.weights);
   const addConflict = useWeddingStore((s) => s.addConflict);
   const deleteConflict = useWeddingStore((s) => s.deleteConflict);

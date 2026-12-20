@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
+import { useCurrentEventBreakdown, EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 import {
   exportEventSummaryPdf,
   exportGuestsToCsv,
@@ -16,10 +16,10 @@ import {
 export function ReportsPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
   const events = useWeddingStore((s) => s.events);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
-  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
+  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
   const breakdown = useCurrentEventBreakdown();
 
   const [printableOpen, setPrintableOpen] = React.useState(false);

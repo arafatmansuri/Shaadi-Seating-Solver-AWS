@@ -21,13 +21,15 @@
     "db:format": "prisma format",
     "db:validate": "prisma validate",
     "db:migrate:dev": "prisma migrate dev",
-    "db:migrate:deploy": "prisma migrate deploy",
+    "db:migrate:deploy": "tsx prisma/deploy.ts",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio"
   },
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.1193.0",
+    "@aws-sdk/rds-signer": "^3.1194.0",
     "@codegenie/serverless-express": "4.16.0",
+    "@prisma/adapter-pg": "6.19.0",
     "@prisma/client": "6.19.0",
     "aws-jwt-verify": "^5.2.1",
     "cors": "2.8.5",

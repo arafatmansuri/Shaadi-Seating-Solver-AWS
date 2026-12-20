@@ -6,15 +6,15 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input, Label } from '@/components/ui/input';
 import { Switch } from '@/components/ui/primitives';
-import { useWeddingStore } from '@/store/useWeddingStore';
+import { EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 import { APP_CONFIG } from '@/config/env';
 
 export function SettingsPage() {
   const settings = useWeddingStore((s) => s.settings);
   const activeEventId = useWeddingStore((s) => s.activeEventId);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
   const updateSettings = useWeddingStore((s) => s.updateSettings);
   const resetDemoData = useWeddingStore((s) => s.resetDemoData);
 

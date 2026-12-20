@@ -21,16 +21,16 @@ import { isBackendMode } from '@/config/env';
 import { guestsApi, seatingApi } from '@/services/api/awsServices';
 import { useActiveEventRole } from '@/store/useAuthStore';
 import { refreshBackendEventDetails, useBackendPlanStore } from '@/store/useBackendSync';
-import { useWeddingStore } from '@/store/useWeddingStore';
+import { EMPTY_LIST, useWeddingStore } from '@/store/useWeddingStore';
 import { exportGuestsToCsv } from '@/utils/exportHelpers';
 import type { Guest } from '@/types';
 
 export function RsvpPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
   const events = useWeddingStore((s) => s.events);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
-  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? []);
-  const activities = useWeddingStore((s) => s.activitiesByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
+  const families = useWeddingStore((s) => s.familiesByEvent[activeEventId] ?? EMPTY_LIST);
+  const activities = useWeddingStore((s) => s.activitiesByEvent[activeEventId] ?? EMPTY_LIST);
   const pendingProposal = useWeddingStore((s) => s.pendingProposal);
 
   const updateGuest = useWeddingStore((s) => s.updateGuest);

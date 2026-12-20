@@ -16,7 +16,7 @@ import { isBackendMode } from '@/config/env';
 import { seatingApi } from '@/services/api/awsServices';
 import { useActiveEventRole } from '@/store/useAuthStore';
 import { refreshBackendEventDetails, useBackendPlanStore } from '@/store/useBackendSync';
-import { useCurrentEventBreakdown, useWeddingStore } from '@/store/useWeddingStore';
+import { useCurrentEventBreakdown, EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 import type { ScenarioId } from '@/types';
 
 const SCENARIOS: Array<{ id: ScenarioId; label: string; desc: string }> = [
@@ -69,8 +69,8 @@ export function OptimizationResultsPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
   const activeScenario = useWeddingStore((s) => s.activeScenario);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
-  const history = useWeddingStore((s) => s.optimizationHistoryByEvent[activeEventId] ?? []);
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
+  const history = useWeddingStore((s) => s.optimizationHistoryByEvent[activeEventId] ?? EMPTY_LIST);
   const runOptimization = useWeddingStore((s) => s.runOptimization);
   const loadScenario = useWeddingStore((s) => s.loadScenario);
   const breakdown = useCurrentEventBreakdown();

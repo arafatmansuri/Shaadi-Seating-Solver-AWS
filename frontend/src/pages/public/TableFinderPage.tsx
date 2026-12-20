@@ -6,14 +6,14 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input, Label } from '@/components/ui/input';
 import { isBackendMode } from '@/config/env';
 import { publicApi, type PublicLookupResult } from '@/services/api/awsServices';
-import { useWeddingStore } from '@/store/useWeddingStore';
+import { EMPTY_LIST, EMPTY_ASSIGNMENTS, useWeddingStore } from '@/store/useWeddingStore';
 
 export function TableFinderPage() {
   const activeEventId = useWeddingStore((s) => s.activeEventId);
   const events = useWeddingStore((s) => s.events);
-  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? []);
+  const guests = useWeddingStore((s) => s.guestsByEvent[activeEventId] ?? EMPTY_LIST);
   const venue = useWeddingStore((s) => s.venuesByEvent[activeEventId]);
-  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? {});
+  const assignments = useWeddingStore((s) => s.assignmentsByEvent[activeEventId] ?? EMPTY_ASSIGNMENTS);
 
   const backendMode = isBackendMode();
   const [codeInput, setCodeInput] = React.useState(backendMode ? '' : 'SS-2026-0001');

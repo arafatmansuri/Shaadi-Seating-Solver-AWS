@@ -88,7 +88,7 @@ export const mockOptimizationService: OptimizationService = {
     const jobId = `local-job-${run.id}`;
     localJobs.set(jobId, {
       jobId,
-      status: 'SUCCEEDED',
+      status: 'COMPLETED',
       stage: 'Review Results',
       result: run,
     });
